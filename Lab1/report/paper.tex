@@ -1,0 +1,404 @@
+\documentclass[journal,a4paper]{IEEEtran}
+
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{balance}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{graphicx}
+
+% ISO date (YYYY-MM-DD) for the cover page.
+\newcommand{\isodate}{%
+  \the\year-\ifnum\month<10 0\fi\the\month-\ifnum\day<10 0\fi\the\day}
+
+\graphicspath{{figures/}}
+
+% Cover typography taken from the course template: Times New Roman, upright,
+% 22 pt (No. 2) for the title and 16 pt (No. 3) for the school/subject lines.
+\newcommand{\covertitle}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{22}{27}\selectfont #1}}
+\newcommand{\coverheading}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{16}{20}\selectfont #1}}
+\newcommand{\coverinfo}{%
+  \fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{14}{17}\selectfont}
+
+% Allow three independent small figures at the top of each column.
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{6}
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\textfraction}{0.05}
+
+\begin{document}
+\begin{titlepage}
+
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}} % Defines a new command for the horizontal lines, change thickness here
+
+\center % Center everything on the page
+ %----------------------------------------------------------------------------------------
+%	LOGO SECTION
+%----------------------------------------------------------------------------------------
+
+~\\[1cm]
+\includegraphics{SCUT.png}\\[3cm] % Include a department/university logo - this will require the graphicx package
+
+%----------------------------------------------------------------------------------------
+%	TITLE SECTION
+%----------------------------------------------------------------------------------------
+
+\covertitle{The Experiment Report of Machine Learning}\\[2.6cm] % Title of your document
+%----------------------------------------------------------------------------------------
+%	HEADING SECTIONS
+%----------------------------------------------------------------------------------------
+
+
+\coverheading{\MakeUppercase{School: School of Software Engineering}}\\[1cm]
+\coverheading{\MakeUppercase{Subject: Software Engineering}}\\[2cm]
+
+ 
+%----------------------------------------------------------------------------------------
+%	AUTHOR SECTION
+%----------------------------------------------------------------------------------------
+
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Author:}\\
+* % Your name
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Supervisor:} \\
+Mingkui Tan % Supervisor's Name
+\end{flushright}
+\end{minipage}\\[2cm]
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Student ID:}\\
+*
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Grade:} \\
+Undergraduate
+\end{flushright}
+\end{minipage}\\[2cm]
+
+% If you don't want a supervisor, uncomment the two lines below and remove the section above
+%\Large \emph{Author:}\\
+%John \textsc{Smith}\\[3cm] % Your name
+
+%----------------------------------------------------------------------------------------
+%	DATE SECTION
+%----------------------------------------------------------------------------------------
+
+\vfill % Fill the rest of the page with whitespace
+
+{\large \isodate}\\[0.5cm] % Date (YYYY-MM-DD), placed at the bottom of the cover
+
+\end{titlepage}
+
+% Keep single-column figures close to the paragraphs that introduce them.
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+
+% Define document title and author
+\title{Linear Regression and Gradient Descent on the LIBSVM Housing Dataset}
+\maketitle
+
+\begin{abstract}
+This experiment implements and evaluates linear regression on the 506-sample,
+13-feature LIBSVM Housing dataset. Missing-value handling and feature
+standardization were fitted on an 80\% training split and applied to a 20\%
+validation split. A manually implemented multivariable closed-form model
+obtained training and validation mean squared errors (MSEs) of 21.641413 and
+24.291119. The result matched scikit-learn's \texttt{LinearRegression} to a
+maximum parameter difference of $1.066\times10^{-14}$. A manual univariate
+batch-gradient-descent model using the RM feature converged to the same
+solution as its univariate closed form, with training and validation MSEs of
+42.996616 and 46.144775. A training-only grid search selected
+$\alpha=0.50$ as the fastest candidate, reaching the stated training-loss
+tolerance after one update. The expanded comparison showed slow progress at
+$\alpha=0.001$, convergence at $\alpha=0.1$ and 0.9, no training-loss
+reduction at $\alpha=1.0$, and divergence at $\alpha=1.1$. The results
+demonstrate the effect of step size on optimization and the predictive
+benefit of using all available features.
+\end{abstract}
+
+\begin{IEEEkeywords}
+linear regression, gradient descent, closed-form solution, mean squared error,
+learning rate, feature standardization
+\end{IEEEkeywords}
+
+\section{Introduction}
+Linear regression provides a direct setting for studying both
+statistical modeling and numerical optimization. The model is simple enough
+to solve analytically, but it can also be trained iteratively with gradient
+descent. Comparing these approaches reveals whether an implementation is
+correct and shows how the learning rate and iteration count affect
+convergence.
+
+The experiment had four objectives. First, it established a reproducible data
+preprocessing and evaluation pipeline. Second, it implemented multivariable
+linear regression with the closed-form least-squares solution. Third, it
+derived and implemented batch gradient descent for a single explanatory
+variable. Finally, it compared the manual results with scikit-learn and
+examined several learning rates under a fixed epoch budget.
+
+\section{Methods and Theory}
+
+\subsection{Dataset and Preprocessing}
+The Housing file was downloaded from the LIBSVM regression dataset
+collection. It contains 506 samples and 13 attributes. The
+response is the median value of owner-occupied homes in thousands of US
+dollars. The attributes are CRIM, ZN, INDUS, CHAS, NOX, RM, AGE, DIS, RAD,
+TAX, PTRATIO, B, and LSTAT.
+
+The data were read with \texttt{load\_svmlight\_file}. A deterministic
+80/20 split with \texttt{random\_state=42} produced 404 training samples and
+102 validation samples. The loaded data contained no missing values.
+Nevertheless, a median imputer was included so the pipeline would remain
+defined if missing feature values were introduced. The imputer and
+\texttt{StandardScaler} were fitted only on the training split; their fitted
+transformations were then applied to the validation split. This order avoids
+using validation statistics during training.
+
+\begin{table}[!htbp]
+\caption{Dataset and Split Summary}
+\label{tab:data}
+\centering
+\begin{tabular}{lr}
+\toprule
+Item & Value \\
+\midrule
+Total samples & 506 \\
+Features & 13 \\
+Training samples & 404 \\
+Validation samples & 102 \\
+Missing values & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Multivariable Closed-Form Solution}
+After adding a column of ones for the intercept, the prediction model is
+\begin{equation}
+\hat{\mathbf y}=\widetilde{\mathbf X}\boldsymbol{\theta},
+\end{equation}
+where $\boldsymbol{\theta}$ contains the intercept and 13 coefficients. The
+mean squared error is
+\begin{equation}
+J(\boldsymbol{\theta})=
+\frac{1}{m}\left\|
+\widetilde{\mathbf X}\boldsymbol{\theta}-\mathbf y
+\right\|_2^2.
+\end{equation}
+Differentiating gives
+\begin{equation}
+\nabla_{\boldsymbol{\theta}}J=
+\frac{2}{m}\widetilde{\mathbf X}^{T}
+\left(\widetilde{\mathbf X}\boldsymbol{\theta}-\mathbf y\right).
+\end{equation}
+Setting the gradient to zero yields the normal-equation solution
+\begin{equation}
+\boldsymbol{\theta}^{*}=
+\left(\widetilde{\mathbf X}^{T}\widetilde{\mathbf X}\right)^{-1}
+\widetilde{\mathbf X}^{T}\mathbf y.
+\end{equation}
+The implementation used the Moore-Penrose pseudoinverse,
+$\boldsymbol{\theta}^{*}=\widetilde{\mathbf X}^{+}\mathbf y$, which
+remains well-defined for a singular or nearly singular design matrix.
+
+\subsection{Univariate Gradient Descent}
+The univariate experiment used RM, the average number of rooms per dwelling.
+For $\hat y_i=wx_i+b$, the objective is
+\begin{equation}
+J(w,b)=\frac{1}{m}\sum_{i=1}^{m}(wx_i+b-y_i)^2.
+\end{equation}
+Its partial derivatives are
+\begin{align}
+\frac{\partial J}{\partial w}
+&=\frac{2}{m}\sum_{i=1}^{m}(wx_i+b-y_i)x_i,\\
+\frac{\partial J}{\partial b}
+&=\frac{2}{m}\sum_{i=1}^{m}(wx_i+b-y_i).
+\end{align}
+Batch gradient descent updates the parameters with
+\begin{align}
+w&\leftarrow w-\alpha\frac{\partial J}{\partial w},\\
+b&\leftarrow b-\alpha\frac{\partial J}{\partial b}.
+\end{align}
+Both parameters were initialized to zero. Training and validation MSE were
+recorded after every update.
+
+\subsection{Learning-Rate Settings}
+Every learning-rate run used zero initialization and a 300-epoch budget. A
+training-only grid search considered values from 0.05 to 0.95 in increments
+of 0.01. Speed was measured by the first epoch at which training MSE was
+within $10^{-10}$ of the RM-only closed-form training MSE. Validation loss
+was not used to select the fastest candidate. The plotted comparison used
+$\alpha\in\{0.001,0.01,0.1,0.5,0.9,1.0,1.1\}$ to observe behavior ranging
+from slow progress to divergence.
+
+\section{Experiment}
+
+\subsection{Environment and Reproducibility}
+The notebook was executed with Python 3.13.2, NumPy 2.4.6, pandas 2.3.1,
+scikit-learn 1.7.1, Matplotlib 3.10.3, and SciPy 1.17.1. All reported values
+come from the executed notebook. The same split, preprocessing objects, and
+MSE definition were used for every model.
+
+\subsection{Model Performance Comparison}
+Table~\ref{tab:models} reports the exact MSE values, while
+Fig.~\ref{fig:model-mse} makes the differences between the three models
+visually apparent. The manual closed-form implementation and scikit-learn
+produced identical training and validation MSEs. Their maximum absolute
+parameter difference was $1.066\times10^{-14}$, which is consistent with
+floating-point rounding and validates the manual design-matrix, intercept,
+and loss calculations.
+
+\begin{table}[!htbp]
+\caption{Model MSE Comparison}
+\label{tab:models}
+\centering
+\begin{tabular}{lrr}
+\toprule
+Model & Train & Validation \\
+\midrule
+Closed form, 13 features & 21.641413 & 24.291119 \\
+Manual GD, RM only & 42.996616 & 46.144775 \\
+scikit-learn, 13 features & 21.641413 & 24.291119 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As shown in Fig.~\ref{fig:model-mse}, the bars of the manual closed-form
+model and scikit-learn overlap, confirming that the two implementations make
+equivalent predictions. In contrast, the RM-only model has substantially
+higher errors. Its validation MSE is 46.144775, compared with 24.291119 for
+the 13-feature models, a reduction of 47.36\%. Each model also has a slightly
+higher validation MSE than training MSE. Therefore, the major performance
+difference is caused by the amount of feature information rather than by the
+choice between the manual closed form and the library implementation.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\columnwidth]{model_mse_comparison.pdf}
+\caption{Training and validation MSE for the three implementations.}
+\label{fig:model-mse}
+\end{figure}
+
+\subsection{Single-Variable Gradient Descent}
+With $\alpha=0.1$ and 1000 epochs, gradient descent estimated
+$w=6.62395564$ and $b=22.79653465$. The independent RM-only closed-form
+solution produced the same parameter values and MSEs to eight decimal places.
+This verifies that the derived gradients and update equations were
+implemented correctly.
+
+\subsection{Learning-Rate and Epoch Analysis}
+All seven runs used the same zero initialization and 300-epoch budget. The
+vertical axes in Fig.~\ref{fig:rate-0-001} and every panel of
+Fig.~\ref{fig:rate-groups} are logarithmic so that both gradual decreases and
+rapid growth remain visible.
+The epoch to 1\% gap is the first epoch at which the remaining difference
+between training MSE and the RM-only optimal training MSE is at most 1\% of
+its initial value.
+
+\subsubsection{Very Small Learning Rate}
+Figure~\ref{fig:rate-0-001} shows that, with $\alpha=0.001$, both curves
+decrease continuously but remain far above their final levels after 300
+epochs. The run therefore makes progress, but its update step is too small
+for the fixed epoch budget. This result provides a slow-convergence baseline
+for the faster settings compared next.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.80\columnwidth]{learning_rate_alpha_0_001.pdf}
+\caption{Loss curves for $\alpha=0.001$.}
+\label{fig:rate-0-001}
+\end{figure}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.90\textwidth]{learning_rate_grouped_comparison.pdf}
+\caption{Grouped learning-rate comparison across convergent and unstable step sizes.}
+\label{fig:rate-groups}
+\end{figure*}
+
+\subsubsection{Fast and Stable Convergence}
+Figure~\ref{fig:rate-groups}(a)--(c) compares the three convergent settings
+on a common logarithmic vertical scale. At $\alpha=0.01$, the losses decrease
+steadily and require 114 epochs to reach the 1\% threshold. Increasing the
+rate to 0.1 compresses most of the reduction into the first several epochs
+and lowers the threshold time to 11 epochs. With $\alpha=0.5$, the losses
+reach the same final levels almost immediately; the training-only search
+identifies it as the fastest candidate because it reaches the numerical
+tolerance after one update. The horizontal comparison shows that the three
+runs approach the same RM-only optimum, while their convergence speeds differ
+substantially.
+
+\subsubsection{Large Learning Rates}
+Figure~\ref{fig:rate-groups}(d)--(f) shows the transition from convergence to
+instability in one horizontal comparison. As shown in
+Fig.~\ref{fig:rate-groups}(d), the $\alpha=0.9$ run still converges to the same
+final MSE as the 0.1 and 0.5 runs, but it needs 11 epochs to reach the 1\%
+threshold and therefore does not improve on 0.5. In
+Fig.~\ref{fig:rate-groups}(e), training MSE remains at 606.555 instead of
+decreasing, while validation MSE repeatedly oscillates between two nearby
+levels. This oscillation produces the visible red band; it is part of the
+recorded loss sequence rather than a plotting artifact. When the rate
+increases to 1.1, both losses grow rapidly and reach the order of $10^{50}$,
+producing the clear divergence in Fig.~\ref{fig:rate-groups}(f).
+
+\balance
+\subsection{Parameter Selection Discussion}
+Table~\ref{tab:rates} consolidates the observations from the seven separate
+curves. Increasing the learning rate improves convergence only within a
+suitable range. Although 0.5 is the fastest candidate in the training-only
+search, 0.9 takes the same number of epochs as 0.1 to reach the 1\% threshold,
+1.0 does not reduce training loss, and 1.1 diverges. Therefore, 0.5 should be
+described as the fastest candidate under this experiment's preprocessing,
+initialization, and stopping criterion rather than as a generally optimal
+learning rate.
+
+\begin{table}[H]
+\caption{Learning-Rate Comparison After 300 Epochs}
+\label{tab:rates}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{crrr}
+\toprule
+$\alpha$ & 1\% epoch & Train MSE & Validation MSE \\
+\midrule
+0.001 & $>300$ & 212.533 & 192.020 \\
+0.010 & 114 & 42.9997 & 46.1360 \\
+0.100 & 11 & 42.9966 & 46.1448 \\
+0.500 & 1 & 42.9966 & 46.1448 \\
+0.900 & 11 & 42.9966 & 46.1448 \\
+1.000 & $>300$ & 606.555 & 535.078 \\
+1.100 & $>300$ & $1.818\times10^{50}$ & $1.593\times10^{50}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The epoch count should be chosen together with the learning rate. Stopping
+after 300 epochs would severely underfit the $\alpha=0.001$ run but is more
+than sufficient for $\alpha=0.5$. Training should therefore continue until
+the training loss has nearly plateaued while the validation loss remains
+stable. In larger or noisier problems, a validation-based early-stopping rule
+would avoid unnecessary iterations and limit overfitting.
+
+\section{Conclusion}
+The experiment completed the full linear-regression workflow: LIBSVM data
+loading, missing-value handling, feature standardization, deterministic
+splitting, manual optimization, library comparison, and quantitative
+evaluation. The manual multivariable closed form reproduced scikit-learn's
+result, while the manual RM-only gradient descent reproduced its corresponding
+closed-form optimum. The learning-rate comparison showed several distinct
+observed behaviors: slow progress at 0.001, the fastest convergence at 0.5
+among the searched candidates, no training-loss reduction at 1.0, and
+divergence at 1.1. The final comparison also showed that the 13-feature model
+substantially outperformed the RM-only model on the validation split.
+
+\end{document}

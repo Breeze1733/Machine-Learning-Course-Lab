@@ -1,0 +1,407 @@
+\documentclass[journal, a4paper]{IEEEtran}
+
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{balance}
+
+% ISO date (YYYY-MM-DD) for the cover page.
+\newcommand{\isodate}{%
+  \the\year-\ifnum\month<10 0\fi\the\month-\ifnum\day<10 0\fi\the\day}
+
+\graphicspath{{./}{../src/outputs/}}
+
+% Cover typography taken from the course template: Times New Roman, upright,
+% 22 pt (No. 2) for the title and 16 pt (No. 3) for the school/subject lines.
+\newcommand{\covertitle}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{22}{27}\selectfont #1}}
+\newcommand{\coverheading}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{16}{20}\selectfont #1}}
+\newcommand{\coverinfo}{%
+  \fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{14}{17}\selectfont}
+
+\begin{document}
+\begin{titlepage}
+
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}} % Defines a new command for the horizontal lines, change thickness here
+
+\center % Center everything on the page
+ %----------------------------------------------------------------------------------------
+%	LOGO SECTION
+%----------------------------------------------------------------------------------------
+
+~\\[1cm]
+\includegraphics{SCUT.png}\\[3cm] % Include a department/university logo - this will require the graphicx package
+
+%----------------------------------------------------------------------------------------
+%	TITLE SECTION
+%----------------------------------------------------------------------------------------
+
+\covertitle{The Experiment Report of Machine Learning}\\[2.6cm] % Title of your document
+%----------------------------------------------------------------------------------------
+%	HEADING SECTIONS
+%----------------------------------------------------------------------------------------
+
+
+\coverheading{\MakeUppercase{School: School of Software Engineering}}\\[1cm]
+\coverheading{\MakeUppercase{Subject: Software Engineering}}\\[2cm]
+
+ 
+%----------------------------------------------------------------------------------------
+%	AUTHOR SECTION
+%----------------------------------------------------------------------------------------
+
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Author:}\\
+* % Your name
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Supervisor:} \\
+Mingkui Tan % Supervisor's Name
+\end{flushright}
+\end{minipage}\\[2cm]
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Student ID:}\\
+*
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Grade:} \\
+Undergraduate
+\end{flushright}
+\end{minipage}\\[2cm]
+
+% If you don't want a supervisor, uncomment the two lines below and remove the section above
+%\Large \emph{Author:}\\
+%John \textsc{Smith}\\[3cm] % Your name
+
+%----------------------------------------------------------------------------------------
+%	DATE SECTION
+%----------------------------------------------------------------------------------------
+
+\vfill % Fill the rest of the page with whitespace
+
+{\large \isodate}\\[0.5cm] % Date (YYYY-MM-DD), placed at the bottom of the cover
+
+\end{titlepage}
+
+% Define document title and author
+\title{Classification Algorithm Comparison on Breast Cancer and Iris Datasets}
+\maketitle
+
+\begin{abstract}
+This experiment compares logistic regression, a linear support vector machine
+(SVM), and a radial basis function (RBF) kernel SVM on binary breast-cancer
+classification and three-class iris classification. Both supplied LIBSVM
+datasets were divided using a stratified 70/30 train-test split.
+Standardization was included inside each pipeline, and hyperparameters were
+selected by stratified 5-fold cross-validation on training data. The linear
+SVM tied with both alternatives on breast-cancer test accuracy (96.10\%) and
+obtained the highest iris test accuracy (93.33\%), with a breast-cancer ROC
+AUC of 0.993. Logistic regression had the highest validation accuracy on
+breast cancer and tied with the linear SVM on iris. Iris test errors were confined to Versicolor and Virginica. The small
+differences on one fixed split support linear baselines for these benchmarks
+but do not establish a generally superior classifier.
+\end{abstract}
+
+\section{Introduction}
+Classification maps feature vectors to discrete labels using labeled training
+examples. This experiment studies one binary and one multiclass task with
+three widely used classifiers: logistic regression, linear SVM, and RBF SVM.
+Logistic regression models class probabilities, whereas SVMs optimize a
+margin-based objective. The RBF kernel adds nonlinear flexibility at the
+cost of an additional hyperparameter.
+
+The objectives are to compare accuracy and class-specific errors under a
+reproducible protocol and assess whether nonlinear flexibility improves
+validation performance. Identical train-test partitions and validation folds
+keep the comparison controlled.
+
+\section{Methods and Theory}
+\subsection{Logistic Regression}
+For binary labels recoded to $y_i\in\{0,1\}$, logistic regression models
+\begin{equation}
+p_i=P(y_i=1\mid\mathbf{x}_i)=\sigma(\mathbf{w}^{T}\mathbf{x}_i+b),
+\quad \sigma(z)=\frac{1}{1+e^{-z}}.
+\end{equation}
+Let $\ell(y,p)=-y\log p-(1-y)\log(1-p)$. The regularized objective is
+\begin{equation}
+\mathcal{L}(\mathbf{w},b)=\sum_{i=1}^{n}\ell(y_i,p_i)
++\frac{1}{2C}\lVert\mathbf{w}\rVert_2^2.
+\end{equation}
+Differentiating the sigmoid cross-entropy gives
+\begin{align}
+\nabla_{\mathbf{w}}\mathcal{L}
+&=\sum_{i=1}^{n}(p_i-y_i)\mathbf{x}_i+\frac{\mathbf{w}}{C},\\
+\frac{\partial\mathcal{L}}{\partial b}&=\sum_{i=1}^{n}(p_i-y_i).
+\end{align}
+Larger $C$ weakens regularization. The search used
+$C\in\{0.01,0.1,1,10,100\}$ and the L-BFGS solver, with a maximum of 5000
+iterations. For iris, multinomial logistic regression minimizes softmax
+cross-entropy over the three classes.
+
+\subsection{Linear Support Vector Machine}
+For binary labels represented as $y_i\in\{-1,+1\}$, a linear SVM minimizes
+\begin{equation}
+\frac{1}{2}\lVert\mathbf{w}\rVert_2^2+C\sum_{i=1}^{n}
+\max\left(0,1-y_i(\mathbf{w}^{T}\mathbf{x}_i+b)\right).
+\end{equation}
+The hinge term penalizes observations within the margin or on the wrong side
+of the decision boundary. The value of $C$ controls the tradeoff between
+margin width and these penalties. The search used
+$C\in\{0.01,0.1,1,10,100\}$. The implementation uses
+\texttt{SVC(kernel='linear')}, whose LIBSVM solver optimizes the SVM problem. For iris, SVC trains three pairwise classifiers and combines
+their votes.
+
+\subsection{RBF Kernel Support Vector Machine}
+The RBF kernel permits nonlinear decision boundaries through
+\begin{equation}
+K(\mathbf{x},\mathbf{x}')=\exp\left(-\gamma
+\lVert\mathbf{x}-\mathbf{x}'\rVert_2^2\right).
+\end{equation}
+The grid used $C\in\{0.1,1,10,100\}$ and
+$\gamma\in\{\texttt{scale},0.01,0.1,1,10\}$. Small $\gamma$ gives a smoother
+similarity function; large $\gamma$ makes each support vector's influence
+more local. The \texttt{scale} setting computes
+$\gamma=1/(d\,\mathrm{Var}(X))$ from the input to SVC. Because SVC follows
+standardization, this uses the transformed training data within each fold.
+
+\subsection{Evaluation Metrics}
+Accuracy is the fraction of correctly classified test observations. A
+confusion matrix reports true classes by rows and predictions by columns.
+For breast cancer, malignant diagnosis (label 4) is positive. True-positive
+rate and false-positive rate are
+$\mathrm{TPR}=TP/(TP+FN)$ and $\mathrm{FPR}=FP/(FP+TN)$.
+The ROC curve plots TPR against FPR as the score threshold varies; its area
+(AUC) summarizes ranking quality. Logistic regression supplies malignant-class
+probabilities, while the SVMs supply decision-function scores. ROC AUC does
+not require those scores to be calibrated probabilities.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{data_overview.pdf}
+\caption{Iris petal measurements and class counts in the supplied LIBSVM datasets.}
+\label{fig:data-overview}
+\end{figure*}
+
+\section{Experiment}
+\subsection{Datasets and Visualization}
+The supplied scaled files were obtained from the LIBSVM repository. Breast cancer contains 683 observations, 10 numeric columns,
+444 benign cases (label 2), and 239 malignant cases (label 4). Iris contains
+150 observations, four measurements, and 50 samples in each class: Setosa
+(label 1), Versicolor (label 2), and Virginica (label 3).
+Table~\ref{tab:data} summarizes the stratified split.
+
+The breast-cancer file retains the sample identifier as its first column;
+the other nine columns are measured attributes. The identifier is excluded
+from model training and evaluation because it is not a diagnostic
+measurement.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.12}
+\caption{Dataset and Split Summary}
+\label{tab:data}
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Dataset & $n$ & $d$ & Train & Test \\
+\midrule
+Breast cancer & 683 & 9 & 478 & 205 \\
+Iris & 150 & 4 & 105 & 45 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:data-overview} shows the iris petal measurements and class
+counts. Setosa is separated in the petal plane; Versicolor and Virginica
+overlap near their boundary. Breast cancer is imbalanced, motivating
+stratification. The breast-cancer test set contains 133 benign and 72
+malignant cases; the iris test set contains 15 samples per class.
+
+
+
+Figure~\ref{fig:breast-hist} shows all ten supplied breast-cancer columns in
+their original order, arranged in five columns and two rows. Feature 1 is
+the sample identifier; features 2--10 are measured attributes. Following the
+reference style, each class is divided into 15 equal-width bins over its own
+observed range, and the two histograms overlap at 65\% opacity. Bar heights
+are raw sample counts: all 444 benign and 239 malignant observations are used,
+with no smoothing or resampling. Bin widths can differ between classes, so
+these plots display frequency patterns rather than normalized densities.
+Each panel has its own axes and the same five horizontal ticks. Every
+classifier uses the same nine measured attributes and excludes the identifier.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{breast_cancer_feature_histograms.pdf}
+\caption{Breast-cancer feature distributions (15 bins per class; Feature~1 is the sample identifier).}
+\label{fig:breast-hist}
+\end{figure*}
+
+\subsection{Preprocessing and Implementation}
+Each dataset was divided once with a stratified 70/30 split and
+\texttt{random\_state=42}. Every classifier follows \texttt{StandardScaler}
+inside a scikit-learn pipeline. The scaler is fitted only on
+the training portion of each cross-validation fold, preventing leakage from
+that fold's validation observations. A shuffled stratified 5-fold split,
+also seeded with 42, selects hyperparameters by mean accuracy. The chosen
+pipeline is refitted on the full training partition and evaluated on the
+held-out test partition.
+
+The self-contained notebook \texttt{src/ex2.ipynb} downloads missing data,
+creates figures, runs grid searches, and exports CSV and JSON results. Per
+dataset, it tests five logistic, five linear-SVM, and twenty RBF-SVM
+configurations: 150 fits across five folds, followed by three refits. Test
+scores do not determine $C$ or $\gamma$.
+
+\subsection{Accuracy and Selected Parameters}
+Table~\ref{tab:results} first establishes which configuration was selected
+using training data. On breast cancer, logistic regression had the highest
+cross-validation accuracy (97.91\%), closely followed by RBF SVM (97.91\%);
+linear SVM reached 97.70\%. On iris, both linear classifiers reached 99.05\%. These validation scores guide
+hyperparameter selection; the held-out test scores then assess generalization.
+The breast-cancer validation scores of logistic regression and RBF SVM differ
+by less than 0.01 percentage points before rounding. Their nearly identical
+validation performance suggests that the additional flexibility of the kernel
+did not provide a clear advantage in this search. The selected models can
+then be compared on the same held-out observations.
+
+\begin{table}[!htb]
+\renewcommand{\arraystretch}{1.12}
+\caption{Model Selection and Test Results}
+\label{tab:results}
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrcc}
+\toprule
+Model & $C$ & $\gamma$ & CV acc. & Test acc. \\
+\midrule
+\multicolumn{5}{c}{Breast cancer} \\
+Logistic regression & 1 & --- & \textbf{97.91\%} & \textbf{96.10\%} \\
+Linear SVM & 0.01 & --- & 97.70\% & \textbf{96.10\%} \\
+RBF SVM & 10 & 0.01 & 97.91\% & \textbf{96.10\%} \\
+\midrule
+\multicolumn{5}{c}{Iris} \\
+Logistic regression & 100 & --- & \textbf{99.05\%} & 91.11\% \\
+Linear SVM & 100 & --- & \textbf{99.05\%} & \textbf{93.33\%} \\
+RBF SVM & 10 & 0.01 & 98.10\% & 91.11\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:accuracy} isolates the test-accuracy comparison. All three
+models achieve 96.10\% on breast cancer, each correctly classifying 197 of
+205 observations. On iris, linear SVM's 93.33\% accuracy represents one
+fewer error than the alternatives (42 rather than 41 out
+of 45). The figure shows the size of the observed gaps; it does not establish
+statistical superiority or replace the validation-based selection procedure.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\columnwidth]{test_accuracy.pdf}
+\caption{Held-out test accuracy on the breast-cancer and iris splits.}
+\label{fig:accuracy}
+\end{figure}
+
+\subsection{Breast-Cancer ROC and Confusion Matrices}
+Accuracy reflects decisions at one threshold. Figure~\ref{fig:roc}
+next examines how well the breast-cancer scores rank malignant cases across
+thresholds. Logistic regression, linear SVM, and RBF SVM achieve AUC values
+of 0.9918, 0.9929, and 0.9921, respectively. The curves lie near the upper-left
+corner, indicating strong separation. The small AUC differences complement
+the identical test accuracies; linear SVM has the highest AUC on this split.
+
+ROC AUC does not identify errors at the operating threshold. Each model
+classified five benign cases as malignant and missed three malignant cases.
+Their malignant recall was $69/72=95.83\%$, and benign specificity was
+$128/133=96.24\%$. These describe distinct error types that accuracy alone
+does not expose. Thresholds are the estimator defaults and were not tuned on
+test observations.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\columnwidth]{breast_cancer_roc.pdf}
+\caption{Breast-cancer ROC curves with malignant cases treated as positive.}
+\label{fig:roc}
+\end{figure}
+
+% Declare the two-column matrix before the next page so it remains next to
+% the Iris analysis instead of being deferred to a final float-only page.
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{iris_confusion_matrices.png}
+\caption{Iris test-set confusion matrices (rows: true labels; columns: predictions).}
+\label{fig:iris-cm}
+\end{figure*}
+
+
+
+\subsection{Iris Confusion Analysis}
+Figure~\ref{fig:iris-cm} shows that all models correctly classified all 15
+Setosa test samples. No Setosa sample was confused with Versicolor in this
+split. Errors instead occurred between Versicolor and Virginica. Logistic
+regression classified four Virginica samples as Versicolor. Linear SVM
+reduced this to three and made no other errors. RBF SVM confused three
+Virginica samples with Versicolor and one Versicolor sample with Virginica.
+
+\subsection{Linear Versus Kernel Classifiers}
+The RBF kernel did not improve test accuracy within the searched grids;
+its breast-cancer validation accuracy was nearly tied with logistic regression. Several breast-cancer attributes show large class shifts;
+Setosa is separated and the other iris classes overlap locally. These
+patterns help explain why linear boundaries are effective here. The finding
+concerns the tested configurations and split, rather than nonlinear
+classifiers in general.
+
+Linear models provide useful baselines when validation scores are similar,
+sample size is limited, or interpretability matters. Logistic regression
+directly supplies class-probability estimates, while a linear SVM emphasizes
+margin separation. An RBF SVM is justified when curved boundaries or feature
+interactions give a repeatable validation gain after tuning both $C$ and
+$\gamma$. Kernel SVM fitting can become expensive on larger datasets, so the
+gain should also justify its computational cost.
+
+\balance
+\subsection{Limitations and Reproducibility}
+The iris test set contains only 45 observations: one additional error changes
+accuracy by 2.22 percentage points, exactly the observed gap between linear
+SVM and either alternative. On breast cancer, the three models produced the same
+confusion matrix at their default thresholds. No
+statistical significance test was performed. Repeated stratified splits or
+nested cross-validation would provide a more stable comparison. The highest
+test score is reported descriptively, without further tuning on those results.
+
+The downloaded files were already scaled by the data provider. The
+training-only guarantee applies to the additional standardization, tuning,
+and fitting performed here; it does not reconstruct the provider's
+preprocessing from raw observations. A follow-up study should fit all
+preprocessing on raw training observations and assess stability over multiple
+partitions. These benchmark results alone
+do not establish performance in a different population or data source.
+
+Source URLs and SHA-256 hashes are saved in \texttt{data\_manifest.json}.
+Candidate scores, per-class reports, confusion matrices, and summary metrics
+accompany the executed notebook for reproduction. The notebook also exports
+the original scatter coordinates and a bin-level histogram audit. Every
+histogram height is checked against an independent count from the raw file;
+the bin counts sum to 444 benign and 239 malignant cases for every feature.
+
+\section{Conclusion}
+Logistic regression, linear SVM, and RBF SVM were tuned under the same
+training-set procedure. All three models tied on breast-cancer held-out
+accuracy (96.10\%); linear SVM achieved the highest iris test accuracy
+(93.33\%) and the highest breast-cancer AUC (0.993). Logistic regression had the highest breast-cancer validation accuracy;
+both linear classifiers tied on iris validation. Iris errors occurred between
+Versicolor and Virginica, with Setosa perfectly classified. Linear baselines
+were competitive with the tuned RBF SVM on this fixed split. The small test
+differences warrant cautious interpretation, and added kernel complexity
+should be supported by repeatable validation gains.
+
+\end{document}

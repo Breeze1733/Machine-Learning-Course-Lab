@@ -1,0 +1,576 @@
+\documentclass[journal, a4paper]{IEEEtran}
+
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{balance}
+
+% ISO date (YYYY-MM-DD) for the cover page.
+\newcommand{\isodate}{%
+  \the\year-\ifnum\month<10 0\fi\the\month-\ifnum\day<10 0\fi\the\day}
+
+\graphicspath{{./}{./figures/}{../src/outputs/}{../src/outputs/test_examples/}}
+
+% Cover typography taken from the course template: Times New Roman, upright,
+% 22 pt (No. 2) for the title and 16 pt (No. 3) for the school/subject lines.
+\newcommand{\covertitle}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{22}{27}\selectfont #1}}
+\newcommand{\coverheading}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{16}{20}\selectfont #1}}
+\newcommand{\coverinfo}{%
+  \fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{14}{17}\selectfont}
+
+\begin{document}
+\begin{titlepage}
+
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}} % Defines a new command for the horizontal lines, change thickness here
+
+\center % Center everything on the page
+ %----------------------------------------------------------------------------------------
+%	LOGO SECTION
+%----------------------------------------------------------------------------------------
+
+~\\[1cm]
+\includegraphics{SCUT.png}\\[3cm] % Include a department/university logo - this will require the graphicx package
+
+%----------------------------------------------------------------------------------------
+%	TITLE SECTION
+%----------------------------------------------------------------------------------------
+
+\covertitle{The Experiment Report of Machine Learning}\\[2.6cm] % Title of your document
+%----------------------------------------------------------------------------------------
+%	HEADING SECTIONS
+%----------------------------------------------------------------------------------------
+
+
+\coverheading{\MakeUppercase{School: School of Software Engineering}}\\[1cm]
+\coverheading{\MakeUppercase{Subject: Software Engineering}}\\[2cm]
+
+ 
+%----------------------------------------------------------------------------------------
+%	AUTHOR SECTION
+%----------------------------------------------------------------------------------------
+
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Author:}\\
+* % Your name
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Supervisor:} \\
+Mingkui Tan % Supervisor's Name
+\end{flushright}
+\end{minipage}\\[2cm]
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Student ID:}\\
+*
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Grade:} \\
+Undergraduate
+\end{flushright}
+\end{minipage}\\[2cm]
+
+% If you don't want a supervisor, uncomment the two lines below and remove the section above
+%\Large \emph{Author:}\\
+%John \textsc{Smith}\\[3cm] % Your name
+
+%----------------------------------------------------------------------------------------
+%	DATE SECTION
+%----------------------------------------------------------------------------------------
+
+\vfill % Fill the rest of the page with whitespace
+
+{\large \isodate}\\[0.5cm] % Date (YYYY-MM-DD), placed at the bottom of the cover
+
+\end{titlepage}
+
+% Keep single-column figures close to the paragraphs that introduce them.
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+
+\title{Face Detection Based on Neural Networks}
+\maketitle
+
+\begin{abstract}
+This experiment implements and evaluates a Multi-task Cascaded Convolutional
+Network (MTCNN) in PyTorch for unconstrained face detection and five-point
+facial landmark localization. The cascade comprises three sequential stages:
+a fully convolutional Proposal Network (PNet, 6,632 parameters, $12\times12$
+input), a Refinement Network (RNet, 100,178 parameters, $24\times24$ input),
+and an Output Network (ONet, 389,040 parameters, $48\times48$ input). PNet and
+RNet are trained on an 80/20 split of all 12,880 WIDER Face training images
+(156,994 annotated faces) for face classification and bounding-box regression,
+while ONet additionally incorporates 10,000 training images from the
+FaceDetection landmark dataset for five-point coordinate regression under a
+masked multi-task loss. Trained for 20 epochs per stage with Adam
+($\mathrm{lr}=10^{-3}$, batch size 32) and checkpointed by validation AP@0.50,
+the cascade achieves 32.88\% AP@0.50 and a 6.39\% false detection rate
+(12,538 true positives, 856 false positives) across all 3,226 WIDER Face
+validation images (39,112 faces), together with 0.1512 normalized mean error
+on the 3,466-image landmark test split. Stage-by-stage evaluation on 500
+validation images confirms a 99.61\% reduction in candidate boxes (981.08 to
+3.82 per image) and a 12.67 percentage-point AP@0.50 gain across the cascade,
+while scale breakdown links the 67.94\% overall miss rate primarily to the
+49.48\% share of faces smaller than 16 pixels.
+\end{abstract}
+
+\section{Introduction}
+Unconstrained face detection requires localizing faces across wide variations
+in scale, head pose, facial occlusion, illumination, and motion blur. Unlike
+the fixed-window Haar feature and AdaBoost classifier examined in Lab~4,
+practical detectors must scan full-resolution images across multiple spatial
+scales, suppress false positives arising from cluttered backgrounds, and
+refine bounding coordinates simultaneously. The Multi-task Cascaded
+Convolutional Network (MTCNN) addresses these requirements through a coarse-to-fine
+three-stage neural architecture that couples face/non-face classification,
+bounding-box regression, and five-point facial landmark alignment.
+
+This experiment has four objectives: (1) to master the division of labor and
+sequential filtering logic across PNet, RNet, and ONet; (2) to understand
+multi-task learning by formulating a masked objective combining binary face
+classification, bounding-box offset regression, and five-point landmark
+localization; (3) to implement and train all three stages in PyTorch on the
+WIDER Face and FaceDetection datasets while tracking loss curves, patch
+accuracy, average precision (AP@0.50), and landmark normalized mean error
+(NME); and (4) to evaluate the cascade on complex scenes while analyzing how
+multi-stage refinement and training data diversity govern generalization.
+
+\section{Methods and Theory}
+
+\subsection{Cascade Architecture and Multi-Stage Inference}
+MTCNN decomposes face detection into three progressively deeper convolutional
+networks operating at increasing spatial resolutions ($12\times12$,
+$24\times24$, and $48\times48$). Figure~\ref{fig:arch} illustrates the
+end-to-end cascade pipeline implemented in \path{models/pnet.py},
+\path{models/rnet.py}, \path{models/onet.py}, and
+\path{tools/detector.py}, and Table~\ref{tab:arch} lists every layer's
+output tensor shape and parameter count.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.95\textwidth]{mtcnn_architecture.pdf}
+\caption{Three-stage MTCNN cascade architecture and inter-stage refinement flow.}
+\label{fig:arch}
+\end{figure*}
+
+In Stage~1, \texttt{PNet} is a pure fully convolutional network (6,632
+parameters) without dense layers, enabling dense spatial evaluation over an
+image pyramid of arbitrary dimensions. Given an image of size $(H, W)$ and
+minimum detectable face size $d_{\min}$, \path{Detector.proposals} starts
+at scale $s_0 = 12 / d_{\min}$ and repeatedly downscales by factor $0.709$
+while $\lfloor\min(H, W)\cdot s\rfloor \ge 12$. Because \texttt{PNet} has one
+$2\times2$ max-pooling layer of stride~2 and three unpadded $3\times3$
+convolutions, each output cell $(x,y)$ corresponds to a $12\times12$ window
+at stride~2 in the scaled image, mapping back to image-space anchor
+coordinates
+\begin{equation}
+\left[\frac{2x}{r_w},\ \frac{2y}{r_h},\ \frac{2x+12}{r_w},\ \frac{2y+12}{r_h}\right],
+\end{equation}
+where $(r_w, r_h) = (\lfloor W s\rfloor / W,\ \lfloor H s\rfloor / H)$.
+Candidates exceeding threshold $t_1$ are capped at the top 1,000 per scale,
+filtered by per-scale Non-Maximum Suppression (NMS, IoU~0.5) and cross-scale
+NMS (IoU~0.7), and calibrated via predicted box offsets.
+
+\begin{table}[!htbp]
+\renewcommand{\arraystretch}{1.12}
+\caption{MTCNN STAGE CONFIGURATIONS AND PARAMETER COUNTS}
+\label{tab:arch}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{1.8pt}
+\begin{tabular}{llccr}
+\toprule
+Stage & Layer & Output Shape & Act. & Params \\
+\midrule
+PNet & Conv(3,10,3), Pool $2\times2$ & $(N,10,5,5)$ & PReLU & 290 \\
+PNet & Conv(10,16,3) & $(N,16,3,3)$ & PReLU & 1,472 \\
+PNet & Conv(16,32,3) & $(N,32,1,1)$ & PReLU & 4,672 \\
+PNet & Cls $1\times1$ / Box $1\times1$ & $(N,2,1,1)$/$(N,4,1,1)$ & --- & 198 \\
+\midrule
+\multicolumn{4}{l}{PNet total trainable parameters ($12\times12\times3$ input)} & 6,632 \\
+\midrule
+RNet & Conv(3,28,3), Pool $3\times3/2$ & $(N,28,11,11)$ & PReLU & 812 \\
+RNet & Conv(28,48,3), Pool $3\times3/2$ & $(N,48,4,4)$ & PReLU & 12,192 \\
+RNet & Conv(48,64,2) & $(N,64,3,3)$ & PReLU & 12,416 \\
+RNet & Flatten, Linear(576,128) & $(N,128)$ & PReLU & 73,984 \\
+RNet & Cls / Box Linear & $(N,2)$/$(N,4)$ & --- & 774 \\
+\midrule
+\multicolumn{4}{l}{RNet total trainable parameters ($24\times24\times3$ input)} & 100,178 \\
+\midrule
+ONet & Conv(3,32,3), Pool $3\times3/2$ & $(N,32,23,23)$ & PReLU & 928 \\
+ONet & Conv(32,64,3), Pool $3\times3/2$ & $(N,64,10,10)$ & PReLU & 18,560 \\
+ONet & Conv(64,64,3), Pool $2\times2$ & $(N,64,4,4)$ & PReLU & 36,992 \\
+ONet & Conv(64,128,2) & $(N,128,3,3)$ & PReLU & 33,024 \\
+ONet & Flatten, Linear(1152,256) & $(N,256)$ & PReLU & 295,424 \\
+ONet & Cls / Box / Landmark Linear & $(N,2)$/$(N,4)$/$(N,10)$ & --- & 4,112 \\
+\midrule
+\multicolumn{4}{l}{ONet total trainable parameters ($48\times48\times3$ input)} & 389,040 \\
+\midrule
+\multicolumn{4}{l}{Full three-stage cascade total} & 495,850 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In Stage~2, \path{Detector.refine} converts surviving proposals into square
+boxes via \path{square_boxes}, crops and resizes each region to
+$24\times24$ using zero-padded borders where needed, and passes batches of
+256 patches through \texttt{RNet} (100,178 parameters). Unlike PNet, RNet
+appends a 128-unit fully connected bottleneck to evaluate global patch structure,
+suppressing background false positives at threshold $t_2$, calibrating boxes,
+and applying NMS (IoU~0.7).
+
+In Stage~3, surviving candidates are re-squared, cropped to $48\times48$, and
+evaluated by \texttt{ONet} (389,040 parameters), which adds a fourth
+convolutional block and a 256-unit dense layer driving three heads: face
+classification ($t_3$), bounding-box offset regression, and 10-dimensional
+regression for five facial landmarks (left eye, right eye, nose, left mouth
+corner, right mouth corner). Final deduplication uses Intersection over Minimum
+(IoM~0.7, \path{use_min=True}) to suppress nested boxes inside larger faces.
+All stages share parametric ReLU (\texttt{PReLU}) activations and normalize
+input RGB pixels via $x' = x/127.5 - 1 \in [-1, 1]$.
+
+\subsection{Patch Generation and Multi-Task Loss}
+In \path{preprocessing/data.py}, training patches are partitioned into four
+disjoint supervision categories with integer labels $y_i \in \{1, 0, -1, -2\}$:
+\begin{itemize}
+\item Positive faces ($y_i = 1$): candidates with $\mathrm{IoU} \ge 0.65$ against
+a ground-truth face box, used for both classification and box regression.
+\item Negative background ($y_i = 0$): candidates with $\mathrm{IoU} < 0.3$
+against all ground-truth and ignored boxes, used solely for binary
+classification.
+\item Part faces ($y_i = -1$): candidates with $0.4 \le \mathrm{IoU} < 0.65$,
+excluded from classification and used solely for bounding-box regression.
+\item Landmark crops ($y_i = -2$): $48\times48$ crops from the FaceDetection
+dataset whose normalized landmarks lie within $[0,1]^2$ and whose crop box
+maintains $\mathrm{IoU} \ge 0.5$ with the ground-truth box, used exclusively by
+ONet's landmark head.
+\end{itemize}
+
+For a candidate box $\mathbf{c} = (x_1, y_1, x_2, y_2)$ with width
+$w = x_2 - x_1$ and height $h = y_2 - y_1$, the ground-truth face box
+$\mathbf{g} = (g_{x1}, g_{y1}, g_{x2}, g_{y2})$ defines normalized regression
+targets
+\begin{equation}
+\mathbf{b}_i = \left(
+\frac{g_{x1}-x_1}{w},\ \frac{g_{y1}-y_1}{h},\
+\frac{g_{x2}-x_2}{w},\ \frac{g_{y2}-y_2}{h}
+\right),
+\end{equation}
+which inference inverts via $\hat{\mathbf{g}} = \mathbf{c} + \hat{\mathbf{b}} \odot (w, h, w, h)$.
+Similarly, five facial keypoints $\{(u_{ik}, v_{ik})\}_{k=1}^{5}$ are normalized
+relative to the crop origin and size:
+\begin{equation}
+\mathbf{p}_{ik} = \left(\frac{u_{ik}-x_1}{w},\ \frac{v_{ik}-y_1}{h}\right) \in [0, 1]^2.
+\end{equation}
+
+Because each mini-batch mixes all sample types, \path{multitask_loss} in
+\path{models/lossfn.py} routes gradients only to valid heads via the binary
+indicator masks $m^{\mathrm{cls}}_i = \mathbf{1}(y_i \ge 0)$,
+$m^{\mathrm{box}}_i = \mathbf{1}(y_i \in \{1, -1\})$, and
+$m^{\mathrm{lm}}_i = \mathbf{1}(y_i = -2)$:
+\begin{align}
+\mathcal{L}_{\mathrm{cls}} &=
+\frac{\sum_{i} m^{\mathrm{cls}}_i \, \mathrm{CE}(\mathbf{z}_i, \max(y_i, 0))}
+{\max\left(1,\ \sum_i m^{\mathrm{cls}}_i\right)}, \\
+\mathcal{L}_{\mathrm{box}} &=
+\frac{\sum_{i} m^{\mathrm{box}}_i \, \frac{1}{4}\|\hat{\mathbf{b}}_i - \mathbf{b}_i\|_2^2}
+{\max\left(1,\ \sum_i m^{\mathrm{box}}_i\right)}, \\
+\mathcal{L}_{\mathrm{lm}} &=
+\frac{\sum_{i} m^{\mathrm{lm}}_i \, \frac{1}{10}\sum_{k=1}^{5}\|\hat{\mathbf{p}}_{ik} - \mathbf{p}_{ik}\|_2^2}
+{\max\left(1,\ \sum_i m^{\mathrm{lm}}_i\right)}.
+\end{align}
+PNet and RNet minimize $\mathcal{L} = \mathcal{L}_{\mathrm{cls}} + 0.5\,\mathcal{L}_{\mathrm{box}}$,
+whereas ONet minimizes $\mathcal{L} = \mathcal{L}_{\mathrm{cls}} + 0.5\,\mathcal{L}_{\mathrm{box}} + \mathcal{L}_{\mathrm{lm}}$.
+Clamping labels via $\max(y_i, 0)$ keeps cross-entropy well-defined for
+negative-indexed part and landmark patches before masking, while clamping
+denominator sums below at~1 prevents division by zero when a mini-batch
+contains no samples of a given category. Figure~\ref{fig:loss-code} shows the
+exact masked loss routine.
+
+\begin{figure}[!htbp]
+\scriptsize
+\begin{verbatim}
+def multitask_loss(logits, boxes, points,
+                   labels, box_targets, point_targets):
+    classification = labels >= 0
+    regression = (labels == 1) | (labels == -1)
+    cls_loss = F.cross_entropy(
+        logits, labels.clamp_min(0), reduction="none")
+    box_loss = (boxes - box_targets).square().mean(dim=1)
+    loss = (cls_loss * classification).sum() / \
+           classification.sum().clamp_min(1)
+    loss += 0.5 * (box_loss * regression).sum() / \
+            regression.sum().clamp_min(1)
+    if points is None:
+        return loss, classification, None, None
+    landmark = labels == -2
+    diff = points.float().reshape(-1, 5, 2) - point_targets
+    pt_loss = diff.square().mean(dim=(1, 2))
+    loss += (pt_loss * landmark).sum() / \
+            landmark.sum().clamp_min(1)
+    return loss, classification, landmark, diff
+\end{verbatim}
+\caption{Masked multi-task loss implementation in \texttt{models/lossfn.py}.}
+\label{fig:loss-code}
+\end{figure}
+
+\section{Experiment}
+
+\subsection{Dataset Preparation and Training Protocol}
+All training and evaluation scripts ran on Python~3.13.2 with PyTorch~2.15.0+cpu,
+NumPy~2.4.6, OpenCV~4.13.0, and Matplotlib~3.10.3 under fixed seed~42
+(\path{run.json}), capping CPU execution to four threads. The full
+\path{WIDER_train} split provides 12,880 images containing 156,994 valid
+face annotations (plus 2,399 ignored boxes), partitioned with seed~42 into
+80\% training (10,304 images, 123,736 faces) and 20\% validation (2,576 images,
+33,258 faces). For ONet landmark supervision, \path{load_landmarks} loads
+all 10,000 training records and 3,466 test records from the FaceDetection
+dataset (\path{lfw_5590} and \path{net_7876}), generating one square
+crop plus up to two jittered crops per training face.
+
+For PNet, \path{detection_patches} samples jittered and log-uniform random
+crops around up to eight faces per image and enforces an exact 1:3 ratio of
+positive to negative patches alongside all part-face patches. For RNet and ONet,
+the already trained preceding stage(s) mine candidate boxes across the
+training and validation images using \path{min_face=24} and cascade
+thresholds $(0.4, 0.35, 0.35)$, retaining all positive detections and up to 18
+negatives and 6 part faces per image. Each stage trains for 20 epochs with
+\path{batch_size=32} and \path{optim.Adam} ($\mathrm{lr}=0.001$) using
+online horizontal flip augmentation ($p=0.5$), which mirrors box offsets
+($\delta x_1 \leftrightarrow -\delta x_2$) and swaps left/right landmarks
+while setting $u \mapsto 1 - u$. Every 5 epochs (5, 10, 15, 20), full-image
+validation AP@0.50 is computed over the 2,576 validation images (with score
+threshold 0.35 on the active stage), and the checkpoint maximizing
+\path{val_ap50} is exported as \path{pnet.pt}, \path{rnet.pt}, and
+\path{onet.pt}.
+
+\subsection{Training Dynamics and Validation Convergence}
+Figure~\ref{fig:training} plots the 20-epoch training and validation curves
+across all three stages, and Table~\ref{tab:milestones} summarizes metrics at
+the initial epoch and every five-epoch AP@0.50 checkpoint. All three networks
+converge stably without divergence. PNet reduces training loss from 0.2418 to
+0.1443 while patch accuracy rises from 90.75\% to 94.79\% (validation 94.39\%);
+its validation AP@0.50 peaks at 0.1950 in epoch~15. ONet starts at 0.1893
+training loss (93.49\% accuracy) and converges to 0.0596 loss (98.38\%
+training accuracy, 97.84\% validation accuracy), reaching its highest
+validation AP@0.50 of 0.2866 at epoch~15 alongside a final validation landmark
+NME of 0.1098 at epoch~20.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.77\textwidth]{training.png}
+\caption{Training and validation curves across PNet, RNet, and ONet over 20 epochs.}
+\label{fig:training}
+\end{figure*}
+
+\begin{table}[!htbp]
+\renewcommand{\arraystretch}{1.12}
+\caption{TRAINING CONVERGENCE AT REPRESENTATIVE EPOCHS}
+\label{tab:milestones}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{lcrrrrrr}
+\toprule
+Stage & Ep. & Tr. Loss & Val Loss & Tr. Acc. & Val Acc. & AP@0.50 & NME \\
+\midrule
+PNet & 1  & 0.2418 & 0.1586 & 90.75\% & 92.60\% & ---    & --- \\
+PNet & 5  & 0.1648 & 0.1234 & 94.01\% & 94.18\% & 0.1879 & --- \\
+PNet & 10 & 0.1528 & 0.1191 & 94.49\% & 94.42\% & 0.1917 & --- \\
+PNet & 15 & 0.1471 & 0.1238 & 94.67\% & 94.22\% & \textbf{0.1950} & --- \\
+PNet & 20 & 0.1443 & 0.1196 & 94.79\% & 94.39\% & 0.1901 & --- \\
+\midrule
+RNet & 1  & 0.2912 & 0.1480 & 89.41\% & 92.48\% & ---    & --- \\
+RNet & 5  & 0.1622 & 0.1063 & 94.68\% & 94.72\% & \textbf{0.2017} & --- \\
+RNet & 10 & 0.1355 & 0.1077 & 95.63\% & 94.80\% & 0.1697 & --- \\
+RNet & 15 & 0.1229 & 0.1016 & 96.10\% & 95.31\% & 0.1663 & --- \\
+RNet & 20 & 0.1124 & 0.1010 & 96.49\% & 95.39\% & 0.1640 & --- \\
+\midrule
+ONet & 1  & 0.1893 & 0.0863 & 93.49\% & 95.56\% & ---    & --- \\
+ONet & 5  & 0.0871 & 0.0583 & 97.45\% & 97.12\% & 0.2821 & 0.1101 \\
+ONet & 10 & 0.0704 & 0.0508 & 98.02\% & 97.59\% & 0.2843 & 0.1185 \\
+ONet & 15 & 0.0616 & 0.0549 & 98.29\% & 97.53\% & \textbf{0.2866} & 0.1512 \\
+ONet & 20 & 0.0596 & 0.0505 & 98.38\% & 97.84\% & 0.2805 & 0.1098 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:milestones} reveals an instructive divergence between patch-level
+accuracy and image-level AP@0.50 in RNet. While RNet's validation patch accuracy
+increases monotonically from 92.48\% (epoch~1) to 95.39\% (epoch~20) as
+validation loss drops to 0.1010, its validation AP@0.50 peaks early at 0.2017
+(epoch~5) and declines to 0.1640 by epoch~20. Because RNet is trained on a
+fixed pool of PNet-mined crops, later epochs sharpen confidence on easy mined
+negatives while slightly degrading score ranking on borderline overlapping
+boxes at full-image inference. Selecting checkpoints by validation AP@0.50
+(\path{pnet.pt} from epoch~15, \path{rnet.pt} from epoch~5, and
+\path{onet.pt} from epoch~15) prevents this late-epoch AP regression.
+Evaluating the saved \path{onet.pt} independently across all 3,466 test
+records in \path{testImageList.txt} confirms an eye-normalized NME of 0.1512,
+where \path{run_epoch} computes sample NME relative to inter-ocular distance:
+\begin{equation}
+\mathrm{NME}_i = \frac{\frac{1}{5}\sum_{k=1}^{5}\|\hat{\mathbf{p}}_{ik}-\mathbf{p}_{ik}\|_2}
+{\|\mathbf{p}_{i,1}-\mathbf{p}_{i,0}\|_2}.
+\end{equation}
+
+\subsection{WIDER Face Evaluation and Cascade Role Analysis}
+Running \path{test_on_WIDER.py} with \path{min_face=16} and operating
+thresholds $(0.70, 0.47, 0.65)$ evaluates the completed cascade on all 3,226
+images (39,112 valid faces, 585 ignored faces) of the official
+\path{WIDER_val} split. To isolate the contribution of each network stage,
+an additional read-only evaluation was executed on a seeded 500-image subset
+of \path{WIDER_val} (5,546 faces) under identical thresholds.
+Table~\ref{tab:wider} summarizes both benchmarks.
+
+\begin{table}[!htbp]
+\renewcommand{\arraystretch}{1.12}
+\caption{WIDER\_VAL BENCHMARK AND CASCADE STAGE ANALYSIS}
+\label{tab:wider}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Configuration & Box/Img & AP@0.50 & TP & FP & Miss & FDR \\
+\midrule
+\multicolumn{7}{l}{\emph{Full WIDER\_val (3,226 images, 39,112 faces; \path{test_metrics.csv})}} \\
+Full MTCNN ($t_3=0.65$) & --- & 0.3288 & 12,538 & 856 & 67.94\% & 6.39\% \\
+\midrule
+\multicolumn{7}{l}{\emph{500-image seeded WIDER\_val subset (5,546 faces; stage ablation)}} \\
+PNet only ($t_1=0.70$)   & 981.08 & 0.2041 & 3,636 & 486,903 & 34.44\% & 99.26\% \\
+PNet+RNet ($t_2=0.47$)   &  20.67 & 0.2308 & 2,102 &   8,231 & 62.10\% & 79.66\% \\
+Full MTCNN ($t_3=0.65$)  &   3.82 & \textbf{0.3308} & 1,779 &     131 & 67.92\% & \textbf{6.86\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The stage ablation in Table~\ref{tab:wider} quantitatively demonstrates the
+coarse-to-fine division of labor across the three networks. PNet serves as a
+high-recall, low-cost candidate generator: using only 6,632 parameters, it
+captures 3,636 of 5,546 faces (34.44\% miss rate) at the cost of 486,903 false
+positives (981.08 boxes/image, 99.26\% false detection rate). RNet rejects
+97.89\% of PNet proposals down to 20.67 boxes/image and eliminates 98.31\% of
+false positives (486,903 to 8,231), raising AP@0.50 from 0.2041 to 0.2308.
+Finally, ONet inspects only those few surviving $48\times48$ crops, further
+cutting candidate density to 3.82 boxes/image (99.61\% cumulative rejection
+from PNet) and lowering the false detection rate from 79.66\% to 6.86\% (only
+131 false positives across 500 images), which lifts AP@0.50 by 10.00
+percentage points to 0.3308---closely matching the full 3,226-image validation
+AP@0.50 of 0.3288 and 6.39\% false detection rate.
+
+Inspecting the ground-truth annotation distribution of \path{WIDER_val}
+explains why the aggregate miss rate reaches 67.94\%. Across all 39,112 valid
+faces, 19,351 (49.48\%) have $\min(w, h) < 16$~pixels---and 14,183 (36.26\%)
+are smaller than 12~pixels---making nearly half of all target faces strictly
+smaller than the minimum $16\times16$ sliding window at \path{min_face=16}.
+Furthermore, 23,369 faces (59.75\%) carry heavy blur annotations and 8,587
+(21.95\%) carry heavy occlusion. On the 500-image subset, recall at score
+threshold 0.65 rises sharply with scale: from 32.08\% overall (1,779/5,546)
+to 53.98\% for faces $\ge 16$~pixels (1,520/2,816) and 67.48\% for faces
+$\ge 32$~pixels (942/1,396).
+
+\subsection{Qualitative Examples, Data Diversity, and Limitations}
+Figures~\ref{fig:group} and~\ref{fig:profile-blur} display representative
+visualizations generated by \path{test_on_WIDER.py} on crowded,
+profile/occluded, and motion-blurred validation scenes. In the dense stadium
+photograph (\path{12_Group_Group_12_Group_Group_12_935.jpg}, Fig.~\ref{fig:group}),
+which contains 309 ground-truth faces, MTCNN outputs 194 bounding boxes
+(182 true positives and 12 false positives; 93.81\% precision, 6.19\% false
+detection rate) with confidence scores spanning 0.66--1.00 (median 0.99) and
+five-point landmarks aligned across small crowd faces, missing primarily
+heavily occluded heads, distant upper-row faces below the 16-pixel scale
+floor, and spectators facing away from the camera.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\columnwidth]{group.jpg}
+\caption{MTCNN detection result on a crowded \texttt{WIDER\_val} scene (\texttt{group.jpg}).}
+\label{fig:group}
+\end{figure}
+
+In the profile and sunglasses scene (\path{23_Shoppers_Shoppers_23_823.jpg},
+Fig.~\ref{fig:profile-blur}, left) and the motion-blurred scene
+(\path{51_Dresses_wearingdress_51_464.jpg}, Fig.~\ref{fig:profile-blur},
+right), the detector locates all three annotated faces in each scene
+(three true positives and zero false positives per image), assigning confidences of 0.98--1.00 on
+profile faces and 0.83--1.00 across foreground sharp, off-angle blurred, and
+distant background blurred faces. Nevertheless, severe yaw and dark sunglasses
+in \path{profile.jpg} shift the predicted eye and mouth corners slightly
+toward a frontal template, illustrating the gap between WIDER Face's broad
+detection diversity and the landmark dataset's predominantly near-frontal
+distribution.
+
+\begin{figure}[!htbp]
+\centering
+\begin{minipage}[t]{0.485\columnwidth}
+\centering
+\includegraphics[width=\linewidth]{profile.jpg}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.485\columnwidth}
+\centering
+\includegraphics[width=\linewidth]{blur.jpg}
+\end{minipage}
+\caption{MTCNN detections under profile/occlusion (\texttt{profile.jpg}, left) and blur (\texttt{blur.jpg}, right).}
+\label{fig:profile-blur}
+\end{figure}
+
+These empirical patterns underscore how training data diversity governs
+generalization. Unlike Lab~4's AdaBoost classifier trained on 165 controlled
+frontal Yale~B faces, training PNet and RNet on 12,880 unconstrained WIDER Face
+images exposes the feature hierarchy to natural illumination shifts, heavy
+blur, partial occlusion, and varied backgrounds, yielding a low 6.39\% false
+detection rate across 3,226 wild validation images. Conversely, because the
+10,000 FaceDetection landmark images skew toward clearer LFW and web portraits,
+ONet generalizes reliably to mild blur and moderate head rotation but exhibits
+higher keypoint displacement under extreme profile yaw or eyewear occlusion.
+
+\balance
+Operating-point selection further illustrates the cascade's precision--recall
+trade-off relative to single-scale detectors. Lowering the minimum detectable
+face size from the training mining setting (\path{min_face=24}) to
+\path{min_face=16} while raising the stage thresholds to $(0.70, 0.47, 0.65)$
+allows PNet to recover smaller faces while relying on ONet's high-confidence
+filter to keep false positives below 7\%, lifting AP@0.50 from 0.2866 on the
+2,576-image training validation split to 0.3288 on full \path{WIDER_val}. Meanwhile, parameter capacity is
+deliberately asymmetric across stages: PNet uses only 1.34\% of cascade
+parameters (6,632 of 495,850) to scan dense multi-scale pyramids cheaply,
+RNet allocates 20.20\% (100,178) to prune ambiguous proposals, and ONet
+concentrates 78.46\% (389,040) on the fewer than four surviving crops per
+image to perform fine classification, box calibration, and landmark alignment.
+
+Three practical limitations remain. First, fixing \path{min_face=16} caps
+recall on the 49.48\% of \path{WIDER_val} faces below 16~pixels, while
+lowering \path{min_face} to 10--12 increases pyramid runtime. Second,
+each stage trains for 20 epochs on CPU using a static mined patch set rather
+than online hard-example mining (OHEM) inside each mini-batch, which limits
+late-epoch RNet AP@0.50 stability. Third, ONet's saved weights maximize
+detection AP@0.50 (epoch~15, NME~0.1512) rather than landmark accuracy
+(epoch~20, NME~0.1098). Future improvements include adding OHEM (top-70\% loss
+selection per batch), multi-resolution test pyramids with \path{min_face=12},
+and decoupled early stopping or landmark-specific fine-tuning.
+
+\section{Conclusion}
+This experiment implemented, trained, and evaluated a complete PyTorch MTCNN
+face detection and alignment pipeline across WIDER Face and FaceDetection
+datasets. Combining a 6,632-parameter PNet, a 100,178-parameter RNet, and a
+389,040-parameter ONet under a masked multi-task loss achieved 32.88\% AP@0.50
+and a 6.39\% false detection rate across all 3,226 \path{WIDER_val} images
+(39,112 faces), alongside 0.1512 NME on 3,466 landmark test images. Cascade
+ablation confirmed that PNet supplies high-recall proposals (981.08 boxes/image),
+RNet eliminates 98.31\% of false positives, and ONet refines precision to a
+6.86\% false detection rate while adding five-point landmarks, lifting AP@0.50
+from 0.2041 to 0.3308. Scale and qualitative analyses further established that
+unconstrained training diversity enables robust detection under blur, crowding,
+and moderate pose variation, whereas sub-16-pixel tiny faces and extreme
+occlusions remain the primary bottlenecks.
+
+\end{document}

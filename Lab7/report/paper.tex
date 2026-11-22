@@ -1,0 +1,562 @@
+\documentclass[journal, a4paper]{IEEEtran}
+
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{balance}
+\usepackage{iftex}
+
+\ifXeTeX
+  \usepackage[no-math]{fontspec}
+  \setmainfont{Times New Roman}
+  \setmonofont{Courier New}
+  \usepackage{xeCJK}
+  \setCJKmainfont{SimSun}
+  \setCJKmonofont{SimSun}
+  \newcommand{\coverfont}[2]{\fontsize{#1}{#2}\selectfont}
+\else
+  \newcommand{\coverfont}[2]{\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{#1}{#2}\selectfont}
+\fi
+
+% ISO date (YYYY-MM-DD) for the cover page.
+\newcommand{\isodate}{%
+  \the\year-\ifnum\month<10 0\fi\the\month-\ifnum\day<10 0\fi\the\day}
+
+\graphicspath{{./}{./figures/}{../src/outputs/}}
+
+% Cover typography taken from the course template: Times New Roman, upright,
+% 22 pt (No. 2) for the title and 16 pt (No. 3) for the school/subject lines.
+\newcommand{\covertitle}[1]{%
+  {\coverfont{22}{27} #1}}
+\newcommand{\coverheading}[1]{%
+  {\coverfont{16}{20} #1}}
+\newcommand{\coverinfo}{%
+  \coverfont{14}{17}}
+
+\begin{document}
+\begin{titlepage}
+
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}} % Defines a new command for the horizontal lines, change thickness here
+
+\center % Center everything on the page
+ %----------------------------------------------------------------------------------------
+%	LOGO SECTION
+%----------------------------------------------------------------------------------------
+
+~\\[1cm]
+\includegraphics{SCUT.png}\\[3cm] % Include a department/university logo - this will require the graphicx package
+
+%----------------------------------------------------------------------------------------
+%	TITLE SECTION
+%----------------------------------------------------------------------------------------
+
+\covertitle{The Experiment Report of Machine Learning}\\[2.6cm] % Title of your document
+%----------------------------------------------------------------------------------------
+%	HEADING SECTIONS
+%----------------------------------------------------------------------------------------
+
+
+\coverheading{\MakeUppercase{School: School of Software Engineering}}\\[1cm]
+\coverheading{\MakeUppercase{Subject: Software Engineering}}\\[2cm]
+
+ 
+%----------------------------------------------------------------------------------------
+%	AUTHOR SECTION
+%----------------------------------------------------------------------------------------
+
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Author:}\\
+* % Your name
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Supervisor:} \\
+Mingkui Tan % Supervisor's Name
+\end{flushright}
+\end{minipage}\\[2cm]
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Student ID:}\\
+*
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Grade:} \\
+Undergraduate
+\end{flushright}
+\end{minipage}\\[2cm]
+
+% If you don't want a supervisor, uncomment the two lines below and remove the section above
+%\Large \emph{Author:}\\
+%John \textsc{Smith}\\[3cm] % Your name
+
+%----------------------------------------------------------------------------------------
+%	DATE SECTION
+%----------------------------------------------------------------------------------------
+
+\vfill % Fill the rest of the page with whitespace
+
+{\large \isodate}\\[0.5cm] % Date (YYYY-MM-DD), placed at the bottom of the cover
+
+\end{titlepage}
+
+% Keep single-column figures close to the paragraphs that introduce them.
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+
+\title{Chinese-English Translator Based on Sequence Models}
+\maketitle
+
+\begin{abstract}
+This experiment implements and evaluates a Chinese-to-English neural machine
+translation model based on a Sequence-to-Sequence (Seq2Seq) architecture with
+an attention mechanism in PyTorch. Starting from 24,026 bilingual sentence
+pairs in \texttt{eng-cmn.txt}, Unicode normalization, Chinese character-level
+splitting, English word tokenization, and length/prefix filtering yield 459
+subject--copula training pairs with vocabularies of 685 Chinese tokens and 559
+English tokens. A 454,191-parameter model pairs a 128-dimensional
+bidirectional GRU encoder with a unidirectional GRU decoder equipped with
+L2-normalized scaled dot-product attention ($\tau=5.0$). Trained for 75,000
+single-pair updates using stochastic gradient descent ($\mathrm{lr}=0.01$),
+gradient norm clipping ($5.0$), and a 0.5 teacher-forcing ratio, token-level
+cross-entropy decreases smoothly from 3.3137 at step~5,000 to 0.0491 at
+step~75,000. On 100 randomly sampled pairs (\texttt{seed=42}), greedy decoding
+achieves 94.00/100 unsmoothed single-reference sentence-level BLEU-4 (94 exact
+matches) and 100.00/100 multi-reference BLEU-4 when evaluated against all valid
+corpus paraphrases per source sentence; across all 459 pairs, exact match
+reaches 96.30\% (442/459) with 96.77/100 single-reference BLEU-4. Attention
+heatmaps reveal interpretable lexical and phrasal alignment across negation,
+progressive aspect, and compound nouns, whereas testing on 230 unseen longer
+prefix pairs (13.60 smoothed BLEU-4) highlights memorization caused by the
+narrow corpus filter and lack of a held-out test split.
+\end{abstract}
+
+\section{Introduction}
+Neural machine translation (NMT) models conditional sequence generation from a
+source-language token sequence $\mathbf{x} = (x_1, \dots, x_{T_s})$ to a
+target-language sequence $\mathbf{y} = (y_1, \dots, y_{T_t})$. In a vanilla
+Sequence-to-Sequence (Seq2Seq) network, a recurrent encoder compresses the entire
+source sentence into a single fixed-dimensional vector, creating an information
+bottleneck as sentence length grows. Soft attention alleviates this bottleneck
+by allowing the decoder to attend dynamically over all encoder hidden states at
+each generation step, weighting source positions according to their semantic
+and syntactic relevance to the current target token.
+
+This experiment builds a Chinese-to-English translator in \path{src/ex7.ipynb}
+with four objectives: (1) to preprocess bilingual text by adapting
+normalization and tokenization for Chinese characters and English words and
+constructing indexed vocabularies; (2) to implement a bidirectional Gated
+Recurrent Unit (GRU) encoder and an attention-based GRU decoder in PyTorch;
+(3) to train the translator with mixed teacher forcing while recording
+token-level loss curves; and (4) to evaluate translation quality quantitatively
+via BLEU-4 and qualitatively via decoder attention heatmaps.
+
+\section{Methods and Theory}
+
+\subsection{Bilingual Preprocessing and Vocabulary Construction}
+The raw dataset \path{data/eng-cmn.txt} contains 24,026 tab-delimited lines
+formatted as English text, Chinese text, and an attribution column. Following
+\path{readLangs}, the attribution field is discarded by splitting each line on
+at most two tabs and retaining the first two columns.
+
+Because English normalization pipelines typically strip non-ASCII letters via
+regular expressions, applying such a rule directly to Chinese removes every
+Chinese character. To handle both languages properly, \path{normalizeString}
+first applies Unicode NFKC normalization and lowercasing to unify full-width
+forms and letter case. For Chinese inputs (\path{chinese=True}), it retains
+every non-whitespace character except sentence-ending punctuation
+(\texttt{.}, \texttt{。}, \texttt{!}, \texttt{?}), splitting sentences into
+character tuples. For English targets, the regular expression
+\texttt{\textbackslash w+(?:['\textquoteright]\textbackslash w+)*} extracts
+word tokens while preserving apostrophe contractions such as \texttt{isn't} as
+single lexical units; during post-processing, \path{format_english_tokens}
+restores standard hyphens in compound numerals from 21 to 99 (e.g.,
+\texttt{eighty one} $\to$ \texttt{eighty-one}).
+
+Following the compact tutorial subset convention, \path{readLangs} retains
+pairs with $1 \le T_s \le 8$ Chinese characters and $T_t \le 9$ English words
+whose English prefix matches a subject--copula pattern (\texttt{i am/m},
+\texttt{he/she is/s}, or \texttt{you/we/they} \texttt{are/re}). This yields 459
+filtered pairs representing 442 unique Chinese sentences (15 Chinese sentences
+possess multiple valid English paraphrases, contributing 17 extra pairs). Four
+reserved symbols---\texttt{<pad>} (0), \texttt{<bos>} (1), \texttt{<eos>} (2),
+and \texttt{<unk>} (3)---prepend sorted token sets in \path{build_vocab},
+producing vocabularies of 685 Chinese tokens (681 characters) and 559 English
+tokens (555 words). Every sentence is encoded with a trailing \texttt{<eos>}
+token. Table~\ref{tab:corpus} summarizes the dataset statistics.
+
+\begin{table}[!htbp]
+\renewcommand{\arraystretch}{1.12}
+\caption{CORPUS FILTERING AND VOCABULARY SUMMARY}
+\label{tab:corpus}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lr}
+\toprule
+Item & Value \\
+\midrule
+Raw bilingual lines in \texttt{eng-cmn.txt} & 24,026 \\
+Filtered subject--copula pairs ($T_s \le 8$, $T_t \le 9$) & 459 \\
+Unique Chinese source sentences & 442 \\
+Multi-reference Chinese source sentences & 15 \\
+Chinese character length (min / max / mean) & 2 / 8 / 6.10 \\
+English word length (min / max / mean) & 3 / 9 / 5.42 \\
+Chinese vocabulary size (incl. 4 special tokens) & 685 \\
+English vocabulary size (incl. 4 special tokens) & 559 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Bidirectional GRU Encoder and Attention Decoder}
+Let $d = 128$ denote the hidden and embedding dimension (\path{HIDDEN_SIZE}).
+The \path{Encoder} embeds padded Chinese token sequences
+$\mathbf{x} \in \mathbb{N}^{B \times T_s}$ via an embedding table
+$\mathbf{E}_{\mathrm{src}} \in \mathbb{R}^{685 \times 128}$
+(\path{padding_idx=0}), packs variable-length inputs with
+\path{pack_padded_sequence}, and processes them through a single-layer
+bidirectional GRU with hidden size $d/2 = 64$ per direction. Unpacking yields
+contextual encoder memory $\mathbf{H} = (\mathbf{h}_1, \dots, \mathbf{h}_{T_s})
+\in \mathbb{R}^{B \times T_s \times 128}$, where each source position
+concatenates forward and backward states
+$\mathbf{h}_j = [\overrightarrow{\mathbf{h}}_j;\, \overleftarrow{\mathbf{h}}_j]$.
+The final forward and backward hidden states form the decoder's initial state
+$\mathbf{s}_0 = [\overrightarrow{\mathbf{h}}_{T_s};\, \overleftarrow{\mathbf{h}}_1]
+\in \mathbb{R}^{B \times 128}$.
+
+At decoding step $t$, \path{AttentionDecoder} embeds the previous target token
+$y_{t-1}$ via $\mathbf{E}_{\mathrm{tgt}} \in \mathbb{R}^{559 \times 128}$,
+applies dropout ($p=0.15$), and advances a unidirectional GRU of size $d=128$:
+\begin{equation}
+\mathbf{s}_t = \mathrm{GRU}\!\left(\mathrm{Drop}(\mathbf{E}_{\mathrm{tgt}}[y_{t-1}]),\, \mathbf{s}_{t-1}\right) \in \mathbb{R}^{128}.
+\end{equation}
+To prevent large hidden-state norms from biasing dot-product scores toward
+fixed encoder positions, the decoder applies L2 normalization to both linearly
+projected queries and encoder keys before scaling by $\tau = 5.0$:
+\begin{equation}
+\mathbf{q}_t = \frac{\mathbf{W}_q \mathbf{s}_t}{\|\mathbf{W}_q \mathbf{s}_t\|_2}, \qquad
+\mathbf{k}_j = \frac{\mathbf{h}_j}{\|\mathbf{h}_j\|_2}, \qquad
+e_{tj} = 5.0\, \mathbf{q}_t^\top \mathbf{k}_j,
+\end{equation}
+where $\mathbf{W}_q \in \mathbb{R}^{128 \times 128}$ has no bias. Padding positions are masked to $-\infty$ prior to softmax normalization,
+yielding attention weights $\alpha_{tj}$ and a context vector $\mathbf{c}_t$:
+\begin{equation}
+\alpha_{tj} = \frac{\exp(e_{tj})}{\sum_{j'=1}^{T_s} \exp(e_{tj'})}, \qquad
+\mathbf{c}_t = \sum_{j=1}^{T_s} \alpha_{tj} \mathbf{h}_j.
+\end{equation}
+Concatenating $\mathbf{s}_t$ and $\mathbf{c}_t$ forms the attentional feature
+vector $\tilde{\mathbf{s}}_t$ and target vocabulary logits
+$\mathbf{z}_t \in \mathbb{R}^{559}$:
+\begin{equation}
+\begin{aligned}
+\tilde{\mathbf{s}}_t &= \tanh\!\left(\mathbf{W}_c [\mathbf{s}_t;\, \mathbf{c}_t] + \mathbf{b}_c\right), \\
+\mathbf{z}_t &= \mathbf{W}_o\,\mathrm{Drop}(\tilde{\mathbf{s}}_t) + \mathbf{b}_o.
+\end{aligned}
+\end{equation}
+Table~\ref{tab:params} breaks down all 454,191 trainable parameters across the
+encoder and decoder submodules.
+
+\begin{table}[!htbp]
+\renewcommand{\arraystretch}{1.12}
+\caption{SEQ2SEQ ARCHITECTURE AND PARAMETER COUNTS}
+\label{tab:params}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lllr}
+\toprule
+Module & Layer & Dimensions / Config & Params \\
+\midrule
+Encoder & Embedding & $685 \times 128$, \texttt{pad=0} & 87,680 \\
+Encoder & Bidirectional GRU & $128 \to 64 \times 2$ & 74,496 \\
+\midrule
+\multicolumn{3}{l}{Encoder subtotal} & 162,176 \\
+\midrule
+Decoder & Embedding & $559 \times 128$, \texttt{pad=0} & 71,552 \\
+Decoder & Unidirectional GRU & $128 \to 128$ & 99,072 \\
+Decoder & Query projection ($\mathbf{W}_q$) & $128 \to 128$, no bias & 16,384 \\
+Decoder & Context fusion ($\mathbf{W}_c, \mathbf{b}_c$) & $256 \to 128$, $\tanh$ & 32,896 \\
+Decoder & Output linear ($\mathbf{W}_o, \mathbf{b}_o$) & $128 \to 559$ & 72,111 \\
+\midrule
+\multicolumn{3}{l}{Decoder subtotal} & 292,015 \\
+\midrule
+\multicolumn{3}{l}{Total trainable parameters (\texttt{Translator})} & 454,191 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Training Objective and BLEU Evaluation Protocol}
+Training runs for $75{,}000$ iterations (\path{STEPS = 75_000}), drawing one
+sentence pair uniformly at random per step with fixed seed~42. Each step uses
+teacher forcing with probability $0.5$---feeding the shifted ground-truth
+target prefixed by \texttt{<bos>}---or pure autoregressive decoding using the
+model's detached greedy predictions at every step otherwise. Parameters are
+updated by minimizing summed sequence cross-entropy:
+\begin{equation}
+\mathcal{L}(\mathbf{x}, \mathbf{y}) = -\sum_{t=1}^{T_t + 1} \log \frac{\exp(z_{t, y_t})}{\sum_{v=1}^{559} \exp(z_{t, v})},
+\end{equation}
+using stochastic gradient descent (\path{SGD}, $\mathrm{lr} = 0.01$) and
+global L2 gradient norm clipping at $5.0$. Average cross-entropy per target
+token is logged every 5,000 steps.
+
+At inference, \path{Translator.translate} decodes greedily from \texttt{<bos>}
+up to \path{max_steps = 10}, setting logits of \texttt{<pad>} and \texttt{<bos>}
+to $-\infty$ and halting once all batch elements emit \texttt{<eos>}.
+Translation quality is measured by sentence-level BLEU-4:
+\begin{equation}
+\mathrm{BLEU\text{-}4} = \mathrm{BP} \cdot \exp\!\left(\frac{1}{4}\sum_{n=1}^{4} \log p_n\right),
+\end{equation}
+where $p_n$ is the clipped $n$-gram precision against reference translation(s)
+(including \texttt{<eos>}) and $\mathrm{BP}$ is the brevity penalty. When an
+unsmoothed candidate lacks any matching 4-gram, $p_4 = 0$ collapses sentence
+BLEU-4 to zero.
+
+\section{Experiment}
+
+\subsection{Environment and Corpus Distribution}
+All code in \path{src/ex7.ipynb} executed deterministically on CPU under
+Python~3.13.2, PyTorch~2.15.0+cpu, Matplotlib~3.10.3, and NLTK~3.10.4 with
+random seed~42 and a single CPU thread. Across the 459 retained training pairs,
+English subjects distribute unevenly across pronouns: \texttt{he} (181,
+39.43\%), \texttt{i} (127, 27.67\%), \texttt{she} (76, 16.56\%), \texttt{you}
+(43, 9.37\%), \texttt{they} (19, 4.14\%), and \texttt{we} (13, 2.83\%). Source
+sequences also mix Simplified and Traditional Chinese characters inherited from
+\path{eng-cmn.txt} (e.g., \texttt{師}/\texttt{师} and \texttt{個}/\texttt{个}),
+which character-level indexing preserves as distinct tokens.
+
+\subsection{Training Convergence and Loss Dynamics}
+Table~\ref{tab:loss} lists representative training loss checkpoints logged
+every 5,000 updates in \path{outputs/loss.csv}, and Fig.~\ref{fig:loss}
+visualizes the full convergence curve. Because 75,000 single-pair updates
+correspond to approximately 163.4 passes over the 459-pair pool, the
+optimizer rapidly fits core pronoun--copula syntax during the first 25,000
+steps (loss dropping from 3.3137 at step~5,000 to 1.2462) and resolves
+lexical predicates between steps 30,000 and 55,000 (0.9205 to 0.1415). Beyond
+step~60,000 (0.0999), the curve flattens smoothly to 0.0491 at step~75,000
+without oscillation or gradient explosion, confirming the stability of gradient
+norm clipping and L2-normalized attention under mixed teacher forcing.
+
+\begin{table}[!htbp]
+\renewcommand{\arraystretch}{1.12}
+\caption{TRAINING CROSS-ENTROPY LOSS AT SELECTED STEPS}
+\label{tab:loss}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{5.0pt}
+\begin{tabular}{rr@{\hspace{14pt}}rr}
+\toprule
+Step & Mean Token Loss & Step & Mean Token Loss \\
+\midrule
+5,000  & 3.3137 & 45,000 & 0.3251 \\
+10,000 & 2.5202 & 50,000 & 0.1946 \\
+15,000 & 2.0392 & 55,000 & 0.1415 \\
+20,000 & 1.6126 & 60,000 & 0.0999 \\
+25,000 & 1.2462 & 65,000 & 0.0688 \\
+30,000 & 0.9205 & 70,000 & 0.0563 \\
+35,000 & 0.6659 & 75,000 & 0.0491 \\
+40,000 & 0.4646 & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.95\columnwidth]{loss.png}
+\caption{Token-level cross-entropy loss across 75,000 training steps.}
+\label{fig:loss}
+\end{figure}
+
+\subsection{Quantitative BLEU-4 Evaluation and Multi-Reference Analysis}
+Evaluating the saved \path{outputs/model.pt} checkpoint via
+\texttt{evaluateRandomly} (\texttt{n=100}, \texttt{seed=42}) yields a mean
+unsmoothed single-reference sentence-level BLEU-4 of 94.00/100
+(\path{outputs/bleu.csv}). Inspecting all 100 sampled items in
+\path{outputs/bleu_samples.csv} reveals that 94 draws match their paired
+reference verbatim (BLEU-4 = 100.00), while the remaining 6 draws arise from
+three Chinese sentences that have multiple valid English translations in the
+459-pair corpus:
+\begin{enumerate}
+\item ``他不是美国人'' (3 draws): output \texttt{he is not an american},
+versus reference \texttt{he isn't an american}.
+\item ``她在节食中'' (2 draws): output \texttt{she is on a diet}, versus
+reference \texttt{she is dieting}.
+\item ``我肯定他会成功的'' (1 draw): output \texttt{i am sure that he
+will succeed}, versus reference \texttt{i am sure of his success}.
+\end{enumerate}
+Because unsmoothed BLEU-4 multiplies $p_1 \cdots p_4$, missing a single
+4-gram overlap on these short paraphrases collapses their scores below
+$10^{-75}$, reducing the 100-sample average by exactly 6.00 points. When
+evaluated using the multi-reference convention
+\texttt{sentence\_bleu([ref1, ref2, ...], hyp)} over all corpus translations
+associated with each Chinese source, the 100-sample BLEU-4 rises to 100.00/100
+(and 94.99/100 under single-reference Chen--Cherry method-1 smoothing). Across
+the entire 459-pair pool, greedy decoding produces 442/459 exact matches
+(96.30\%) and 96.77/100 single-reference BLEU-4, matching at least one valid
+corpus reference for all 442 unique Chinese sentences.
+
+To assess out-of-sample generalization beyond the training filter, the saved
+model was also tested read-only on all 230 longer subject--copula pairs in
+\path{eng-cmn.txt} excluded by the length thresholds ($T_s > 8$ or $T_t > 9$),
+54 of which contain zero out-of-vocabulary (OOV) Chinese characters. On these
+unseen sentences, unsmoothed BLEU-4 drops sharply to 6.41/100 (13.60 smoothed;
+18.19 smoothed on the 54 OOV-free pairs), as summarized in Table~\ref{tab:eval}.
+
+\begin{table}[!htbp]
+\renewcommand{\arraystretch}{1.12}
+\caption{QUANTITATIVE TRANSLATION EVALUATION SUMMARY}
+\label{tab:eval}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{lrrr}
+\toprule
+Evaluation Split / Protocol & $N$ & Exact & BLEU-4 (/100) \\
+\midrule
+100-sample (single-ref, unsmoothed) & 100 & 94.00\% & 94.00 \\
+100-sample (single-ref, smoothed)   & 100 & 94.00\% & 94.99 \\
+100-sample (multi-ref, unsmoothed)  & 100 & 100.00\% & 100.00 \\
+Full filtered pool (single-ref, raw)& 459 & 96.30\% & 96.77 \\
+Unseen longer prefix (raw / smooth) & 230 & 0.00\%  & 6.41 / 13.60 \\
+Unseen longer OOV-free (smoothed)   & 54  & 0.00\%  & 18.19 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Attention Matrix Visualization and Alignment Analysis}
+Figures~\ref{fig:attn1}--\ref{fig:attn3} display the three decoder attention
+heatmaps selected by \path{evaluateAndShowAttention}
+(\texttt{random.Random(42).sample} from the 100 evaluated samples, logged in
+\path{outputs/translations.csv}). Each row shows the softmax probability
+distribution $\alpha_{tj}$ over the Chinese character sequence plus
+\texttt{<eos>} when generating the $t$-th English word. Across all three cases,
+the decoder reproduces every reference word-for-word while exhibiting clear
+diagonal alignment. Crucially, each row's weights sum to 1 and act directly as
+coefficients for the weighted encoder context $\mathbf{c}_t$ passed to the
+output layer, while L2 normalization of queries and keys prevents large-norm
+encoder states from dominating fixed positions.
+
+In Fig.~\ref{fig:attn1} (``他正在散步'' $\to$ \texttt{he is taking a walk}),
+generating \texttt{he} and \texttt{is} concentrates weight on ``他'' (0.746 and
+0.681), fusing pronoun and copula selection from the subject token. Generating
+the progressive participle \texttt{taking} shifts focus to the aspect marker
+``正在'' (0.498 on ``正'', 0.311 on ``在''), while \texttt{a} and
+\texttt{walk} share mass across ``散步'' (0.312/0.407 for \texttt{a}, and
+0.338/0.493 for \texttt{walk}), reflecting multi-character lexical composition.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.95\columnwidth]{attention_1.png}
+\caption{Attention weights for ``他正在散步'' $\to$ \texttt{he is taking a walk}.}
+\label{fig:attn1}
+\end{figure}
+
+This behavior also explains why the peak-alignment log in
+\path{outputs/translations.csv} records \texttt{he} $\to$ ``他'',
+\texttt{is} $\to$ ``他'', \texttt{taking} $\to$ ``正'', and both
+\texttt{a} and \texttt{walk} $\to$ ``步'': because bidirectional GRU states
+summarize neighboring characters, a single target phrase distributes weight
+across a two-character verb--object compound (``散步'') rather than collapsing
+onto a single index. Meanwhile, the context fusion layer
+$\tanh(\mathbf{W}_c[\mathbf{s}_t;\mathbf{c}_t]+\mathbf{b}_c)$ combines the
+retrieved source representation with the decoder state, allowing function
+words such as \texttt{is} and \texttt{a} to rely on syntactic context even
+when their peak source weights fall on adjacent content characters. The
+remaining two heatmaps illustrate copular nouns and negation.
+
+In Fig.~\ref{fig:attn2} (``他是老师'' $\to$ \texttt{he is a teacher}), the
+alignment stays strictly monotonic: \texttt{he} peaks on ``他'' (0.796),
+\texttt{is} on ``他'' (0.665), the indefinite article \texttt{a} on the copula
+``是'' (0.648), \texttt{teacher} across ``老'' (0.301) and ``师'' (0.566), and
+\texttt{<eos>} on source \texttt{<eos>} (0.441). Because bidirectional encoder
+states summarize adjacent boundaries, generating \texttt{a} attends strongly to
+``是'' just before the predicate noun phrase begins.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.86\columnwidth]{attention_2.png}
+\caption{Attention weights for ``他是老师'' $\to$ \texttt{he is a teacher}.}
+\label{fig:attn2}
+\end{figure}
+
+In Fig.~\ref{fig:attn3} (``他不是個高中生'' $\to$ \texttt{he is not a high
+school student}), the decoder isolates negation and multi-character compounds
+accurately across seven Chinese characters: \texttt{not} peaks sharply on
+``不'' (0.680), \texttt{a} splits between ``是'' (0.273) and classifier ``個''
+(0.303), \texttt{high} attends to ``個'' (0.409) and ``高'' (0.308),
+\texttt{school} focuses on ``高'' (0.396) and ``中'' (0.200), \texttt{student}
+peaks on ``生'' (0.258), and \texttt{<eos>} anchors on \texttt{<eos>} (0.461).
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.86\columnwidth]{attention_3.png}
+\caption{Attention weights for ``他不是個高中生'' $\to$ \texttt{he is not a high school student}.}
+\label{fig:attn3}
+\end{figure}
+
+\subsection{Generalization Limits, Failure Cases, and Extensions}
+Inspecting predictions on the 230 unseen longer prefix sentences exposes
+concrete failure modes caused by overfitting the 459-pair training pool. Even
+when all source characters appear in the training vocabulary, the model
+frequently substitutes memorized training templates: ``他是一个高大的男孩''
+(reference: \texttt{he is a tall boy}) is translated as \texttt{he is a
+learned man}; ``她是一个著名的歌手'' (reference: \texttt{she is a famous
+singer}) becomes \texttt{she is a dentist person}; and ``他年紀夠大可以開車''
+(reference: \texttt{he is old enough to drive}) collapses into \texttt{he is
+just pulling of my neighbors}.
+
+\balance
+Three methodological limitations explain this gap between 96.30\% in-pool
+accuracy and 18.19 OOV-free smoothed BLEU-4 on unseen sentences. First,
+\path{ex7.ipynb} follows the basic tutorial structure by training and
+evaluating on the same 459 pairs without a held-out 70/30 validation or test
+split; 75,000 updates memorize specific short sentences rather than learning
+compositional phrase translation. Second, filtering 24,026 pairs down to 459
+subject--copula sentences removes nearly 98.1\% of the bilingual corpus, leaving
+thin lexical coverage outside those prefixes. Third, character-level Chinese
+splitting increases sequence length and polysemy compared with word-level
+segmentation (e.g., \texttt{jieba}), while Simplified/Traditional character
+variants fragment shared vocabulary statistics.
+
+From an architectural perspective, \path{ex7.ipynb} avoids the classic
+fixed-length \texttt{IndexError} encountered in PyTorch's baseline
+Bahdanau-style tutorial when relaxing length filters. Whereas fixed-buffer
+implementations project decoder states onto a static \texttt{MAX\_LENGTH}
+attention vector and preallocate fixed-size encoder arrays, our implementation
+combines dynamic sequence packing (\path{pack_padded_sequence}) with
+query--key dot-product scoring (\path{queries @ keys.transpose(1, 2)}) and
+boolean padding masks. Consequently, the model processes arbitrary-length
+source sequences---including the 230 longer sentences up to 43 Chinese
+characters---without dimension errors, leaving only generalization capacity as
+the limiting factor.
+
+Natural extensions follow directly from these findings: introducing a
+stratified 70/30 train/test split with early stopping, relaxing the prefix and
+length filters across the full 24,026-pair corpus (using batched padding and
+Adam optimization to reduce convergence time), unifying Simplified and
+Traditional Chinese forms or applying subword/word tokenization, and replacing
+the recurrent encoder--decoder with a multi-head self-attention Transformer for
+longer sentences.
+
+\section{Conclusion}
+This experiment implemented, trained, and analyzed a Chinese-to-English Seq2Seq
+translator with a 128-dimensional bidirectional GRU encoder and an
+L2-normalized scaled-attention GRU decoder (454,191 total parameters). Using
+character-level Chinese normalization, word-level English tokenization, and
+mixed 0.5 teacher forcing under SGD ($\mathrm{lr}=0.01$), token cross-entropy
+converged cleanly from 3.3137 to 0.0491 over 75,000 steps. On 100 randomly
+sampled filtered pairs, the model achieved 94.00/100 single-reference BLEU-4
+(94 exact matches) and 100.00/100 multi-reference BLEU-4, while reaching
+96.30\% exact match across all 459 filtered pairs. Attention heatmaps verified
+interpretable lexical alignments across aspect, negation, and compound nouns,
+and evaluation on 230 unseen longer sentences (13.60 smoothed BLEU-4) clarified
+how training-set memorization, small filtered sample size, and missing
+train/test separation limit open-domain generalization.
+
+\end{document}

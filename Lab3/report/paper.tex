@@ -1,0 +1,404 @@
+\documentclass[journal, a4paper]{IEEEtran}
+
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{balance}
+\usepackage{float}
+
+% ISO date (YYYY-MM-DD) for the cover page.
+\newcommand{\isodate}{%
+  \the\year-\ifnum\month<10 0\fi\the\month-\ifnum\day<10 0\fi\the\day}
+
+\graphicspath{{./}{../src/outputs/}}
+
+% Cover typography taken from the course template: Times New Roman, upright,
+% 22 pt (No. 2) for the title and 16 pt (No. 3) for the school/subject lines.
+\newcommand{\covertitle}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{22}{27}\selectfont #1}}
+\newcommand{\coverheading}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{16}{20}\selectfont #1}}
+\newcommand{\coverinfo}{%
+  \fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{14}{17}\selectfont}
+
+\begin{document}
+\begin{titlepage}
+
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}} % Defines a new command for the horizontal lines, change thickness here
+
+\center % Center everything on the page
+ %----------------------------------------------------------------------------------------
+%	LOGO SECTION
+%----------------------------------------------------------------------------------------
+
+~\\[1cm]
+\includegraphics{SCUT.png}\\[3cm] % Include a department/university logo - this will require the graphicx package
+
+%----------------------------------------------------------------------------------------
+%	TITLE SECTION
+%----------------------------------------------------------------------------------------
+
+\covertitle{The Experiment Report of Machine Learning}\\[2.6cm] % Title of your document
+%----------------------------------------------------------------------------------------
+%	HEADING SECTIONS
+%----------------------------------------------------------------------------------------
+
+
+\coverheading{\MakeUppercase{School: School of Software Engineering}}\\[1cm]
+\coverheading{\MakeUppercase{Subject: Software Engineering}}\\[2cm]
+
+ 
+%----------------------------------------------------------------------------------------
+%	AUTHOR SECTION
+%----------------------------------------------------------------------------------------
+
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Author:}\\
+* % Your name
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Supervisor:} \\
+Mingkui Tan % Supervisor's Name
+\end{flushright}
+\end{minipage}\\[2cm]
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Student ID:}\\
+*
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Grade:} \\
+Undergraduate
+\end{flushright}
+\end{minipage}\\[2cm]
+
+% If you don't want a supervisor, uncomment the two lines below and remove the section above
+%\Large \emph{Author:}\\
+%John \textsc{Smith}\\[3cm] % Your name
+
+%----------------------------------------------------------------------------------------
+%	DATE SECTION
+%----------------------------------------------------------------------------------------
+
+\vfill % Fill the rest of the page with whitespace
+
+{\large \isodate}\\[0.5cm] % Date (YYYY-MM-DD), placed at the bottom of the cover
+
+\end{titlepage}
+
+% Keep single-column figures close to the paragraphs that introduce them.
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+
+% Define document title and author
+\title{PCA Dimensionality Reduction and Visualization on MNIST}
+\maketitle
+
+\begin{abstract}
+This experiment evaluates principal component analysis (PCA) on a balanced
+1,000-image subset of MNIST containing 100 observations from each digit.
+Every $28\times28$ image was flattened to 784 features; standardization and
+PCA were fitted only on a stratified 700-image training partition. The first
+20 components explained 48.61\% of the training variance, whereas 170 were
+required to retain 95.05\%. A two-component projection retaining 12.08\%
+provided a visual summary of the ten classes. On the same train-test split,
+an RBF support vector machine achieved 86.67\% accuracy with standardized
+pixels and 88.33\% with the 170-component representation. PCA reduced the
+input dimension by 78.32\% and lowered the median classifier fit time from
+71.87~ms to 28.55~ms, a 2.52-fold speedup. Because PCA fitting and
+transformation took 235.64~ms, this computational benefit applies primarily
+when the transformed representation is reused.
+\end{abstract}
+
+\section{Introduction}
+Images are naturally high-dimensional when each pixel is treated as a
+separate feature. An MNIST image has 784 pixel values, but many pixels are
+correlated or nearly constant because handwritten digits occupy structured
+regions of the image. This redundancy can increase storage and computation,
+complicate visualization, and make a model sensitive to small low-variance
+changes.
+
+PCA replaces the original features with orthogonal linear combinations that
+are ordered by the variance they explain. It therefore provides a controlled
+way to trade dimensionality for retained information. This experiment has
+three objectives: to implement PCA and interpret its maximum-variance
+criterion, to visualize standardized MNIST data in two dimensions, and to
+measure how a 95\%-variance representation affects RBF-SVM accuracy and
+training time. The workflow follows one fixed random seed and keeps all
+fitted preprocessing operations restricted to the training partition.
+
+\section{Methods and Theory}
+
+\subsection{Dataset Sampling and Standardization}
+The official Keras MNIST archive contains 70,000 grayscale images with labels
+from 0 to 9. A seeded generator sampled 100 images without replacement from
+each class. The resulting 1,000 observations were divided by a stratified
+70/30 split, producing 70 training and 30 test images per digit. Each image
+was reshaped into a vector $\mathbf{x}_i\in\mathbf{R}^{784}$.
+
+For feature $j$, the training mean $\mu_j$ and standard deviation $s_j$ were
+used to compute
+\begin{equation}
+z_{ij}=\frac{x_{ij}-\mu_j}{s_j}.
+\end{equation}
+The same fitted values were applied to the test set and to the points shown
+in the visualization. Constant training pixels were mapped to zero by
+\texttt{StandardScaler}. Fitting the scaler only on training data prevents
+test-distribution information from entering the learned representation.
+
+\subsection{Principal Component Analysis}
+Let $\mathbf{Z}\in\mathbf{R}^{n\times d}$ denote the standardized training
+matrix. Its sample covariance matrix is
+\begin{equation}
+\mathbf{S}=\frac{1}{n-1}\mathbf{Z}^{T}\mathbf{Z}.
+\end{equation}
+The first principal direction $\mathbf{w}_1$ solves
+\begin{equation}
+\mathbf{w}_1=arg\max_{\lVert\mathbf{w}\rVert_2=1}
+\operatorname{Var}(\mathbf{Z}\mathbf{w}).
+\end{equation}
+This is the eigenvector of $\mathbf{S}$ associated with its largest
+eigenvalue. Later components maximize projected variance subject to unit
+length and orthogonality to the preceding directions. If the eigenvalues are
+$\lambda_1\geq\lambda_2\geq\cdots\geq\lambda_d$, the explained-variance
+ratio of component $k$ is
+\begin{equation}
+r_k=\frac{\lambda_k}{\sum_{j=1}^{d}\lambda_j},
+\end{equation}
+and the cumulative ratio through component $K$ is
+$R_K=\sum_{k=1}^{K}r_k$. The smallest $K$ satisfying $R_K\geq0.95$ defines
+the classification representation. Maximizing retained variance is also
+equivalent to minimizing squared linear reconstruction error for a fixed
+number of orthogonal components.
+
+\subsection{Visualization and Classification Protocol}
+A two-component PCA model was fitted to the standardized training set and
+used to transform all selected samples for visualization. The plot is an
+exploratory projection rather than a classifier; overlap is expected because
+two components cannot retain all structure relevant to ten classes.
+
+The classification comparison used \texttt{SVC} with an RBF kernel,
+$C=1$, and \texttt{gamma='scale'} in both representations. Test accuracy was
+computed on the same 300 observations. To reduce timer noise, each condition
+was fitted seven times with \texttt{time.perf\_counter}; the median fit time
+is reported. PCA fitting and transformation were timed separately, so the
+classifier measurements compare only SVM training work.
+
+\section{Experiment}
+
+\subsection{Environment and Reproducibility}
+The notebook was executed with Python 3.13.2, NumPy 2.4.6, Matplotlib 3.10.3,
+pandas 2.3.1, and scikit-learn 1.7.1. The random seed was 42 for class-balanced
+sampling and the train-test split. The notebook stores the data URL, SHA-256
+hash, selected source indices, top-20 variance ratios, all timing trials, and
+summary metrics. Table~\ref{tab:data} summarizes the data passed to PCA and
+the classifiers.
+
+\begin{table}[H]
+\renewcommand{\arraystretch}{1.12}
+\caption{DATASET AND SPLIT SUMMARY}
+\label{tab:data}
+\centering
+\begin{tabular}{lr}
+\toprule
+Item & Value \\
+\midrule
+Selected images & 1,000 \\
+Classes & 10 \\
+Images per class & 100 \\
+Original features & 784 \\
+Training images & 700 \\
+Test images & 300 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Variance Contribution Analysis}
+Figure~\ref{fig:variance} displays the first 200 components so that the
+reference curve style and the 95\% crossing remain visible at report scale.
+The first component explains 6.98\% of the standardized training variance,
+the second explains 5.10\%, and the first 20 together explain 48.61\%.
+The smallest dimension reaching the target is 170, with a cumulative ratio
+of 95.05\%. This reduces the feature count by 78.32\%.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\columnwidth]{pca_cumulative_variance.pdf}
+\caption{Cumulative explained variance for the first 200 principal
+components (95\% threshold reached at 170 components).}
+\label{fig:variance}
+\end{figure}
+
+The 20-component model is therefore useful for inspecting the leading
+variance contributions but is insufficient for the 95\% target. Variance
+beyond those components is spread across many smaller directions, so the
+classification experiment uses the independently fitted 170-component
+representation.
+
+\subsection{Two-Dimensional Visualization}
+The first two components retain 12.08\% of total training variance.
+Figure~\ref{fig:pca2d} shows partial class structure: digit 0 extends strongly
+along the positive PC1 direction, digit 1 concentrates toward negative PC1,
+and several other classes occupy overlapping central regions. The overlap
+does not mean PCA failed. The projection is optimized for total variance,
+not class separation, and it necessarily discards 87.92\% of variance when
+compressed to two axes.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\columnwidth]{mnist_pca_2d.pdf}
+\caption{Two-dimensional PCA projection of all 1,000 selected MNIST images.}
+\label{fig:pca2d}
+\end{figure}
+
+The elongated cloud and isolated points are consistent with large standardized
+values in pixels having little training-set variation. They should therefore
+be interpreted as properties of the standardized projection, not alterations
+of the source images. Even with substantial class overlap, the plot exposes
+broad separation patterns and outliers that are not directly visible in 784
+dimensions.
+
+\subsection{Classification Performance}
+Table~\ref{tab:performance} and Fig.~\ref{fig:performance} compare the two
+SVM inputs. The original 784-dimensional representation correctly classified
+260 of 300 test images, giving 86.67\% accuracy. The 170-component
+representation correctly classified 265, giving 88.33\%. Thus PCA improved
+the observed accuracy by 1.67 percentage points on this fixed split while
+reducing the median classifier fit time from 71.87~ms to 28.55~ms. The ratio
+of the medians is a 2.52-fold speedup.
+
+\begin{table}[H]
+\renewcommand{\arraystretch}{1.12}
+\caption{RBF-SVM PERFORMANCE COMPARISON}
+\label{tab:performance}
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+Representation & Dim. & Test acc. & Fit time \\
+\midrule
+Standardized pixels & 784 & 86.67\% & 71.87 ms \\
+PCA, at least 95\% & 170 & 88.33\% & 28.55 ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\columnwidth]{svm_performance_comparison.pdf}
+\caption{RBF-SVM test accuracy and median fit time before and after PCA.}
+\label{fig:performance}
+\end{figure}
+
+\subsection{Detailed Result Analysis}
+The variance results reveal two different compression regimes. The first 20
+components collect 48.61\% of the variance, showing that broad stroke and
+position patterns are concentrated in a relatively small subspace. The next
+150 components contribute another 46.44 percentage points before the curve
+reaches 95.05\%. The progressively flatter curve means that each additional
+component supplies less new information, but the long tail also shows that
+standardized handwriting variations cannot be represented faithfully by only
+a few directions.
+
+Standardization is important to this interpretation. Raw MNIST intensities
+would allow high-variance foreground pixels to dominate the covariance
+matrix, while unit-variance scaling gives every nonconstant training pixel a
+comparable opportunity to influence the axes. This is desirable when faint
+or peripheral strokes matter, but it also magnifies occasional changes in
+pixels that are usually inactive. The long variance tail and several distant
+points in Fig.~\ref{fig:pca2d} are therefore plausible consequences of the
+chosen feature geometry rather than evidence of corrupted observations.
+
+The two-dimensional map should therefore be read as a diagnostic view rather
+than a complete class representation. Its two axes retain only 12.08\% of
+variance. Digit 1 forms a comparatively compact region at negative PC1,
+whereas digit 0 extends toward positive PC1; the remaining classes overlap
+substantially near the center. This geometry explains why the plot reveals
+broad tendencies and outliers but cannot support reliable visual separation
+of all ten labels.
+
+The 95\% threshold is an information-retention rule, not a guarantee of the
+best classifier. Moving the threshold downward would further reduce memory
+and training cost but could remove stroke variations needed to distinguish,
+for example, 3 from 5 or 4 from 9. Moving it upward would preserve more detail
+while approaching the cost of the original pixels. In practice, the threshold
+should be treated as a hyperparameter selected inside cross-validation; the
+fixed 95\% setting here is used to make the requested comparison reproducible.
+
+\balance
+The accuracy gain corresponds to five additional correct predictions among
+300 test images. This is consistent with PCA suppressing redundant or noisy
+pixel directions, yet it does not establish that PCA is generally more
+accurate. The method is unsupervised: a direction with small total variance
+can still carry class information. With only one fixed test split, the
+1.67-percentage-point increase should be reported as an observed result, not
+as evidence of statistical superiority.
+
+The test set also limits the resolution of the accuracy estimate: one changed
+prediction moves accuracy by 0.33 percentage points, so the full improvement
+is only five such changes. Moreover, the two classifiers were evaluated on
+the same images, making their outcomes paired rather than independent.
+Repeated stratified splits would reveal sensitivity to sample selection, and
+a paired analysis such as McNemar's test would require the full disagreement
+table. These checks are outside the two-hour exercise but are necessary before
+generalizing the observed improvement to the full MNIST population.
+
+The timing comparison separates the reusable representation from its setup
+cost. Reducing 784 features to 170 removes 78.32\% of the coordinates and
+lowers median SVM fitting time by 60.27\%, from 71.87~ms to 28.55~ms. PCA
+fitting and transformation require an additional 235.64~ms, so a single PCA
+pipeline takes 264.19~ms before its first trained classifier. Under the same
+timings, the setup cost is recovered after approximately six classifier fits:
+six original fits require about 431.21~ms, whereas one PCA transformation and
+six reduced fits require about 406.96~ms. PCA therefore provides a practical
+speed benefit for cross-validation, parameter search, or repeated retraining,
+but not for a one-off model on this small sample.
+
+The reduction also changes storage and kernel arithmetic. The training matrix
+contains 548,800 standardized pixel values but only 119,000 PCA scores; in
+double precision, their approximate payloads are 4.39~MB and 0.95~MB,
+respectively. RBF evaluation repeatedly forms distances whose feature-wise
+work grows with dimension, so shorter vectors reduce that part of both fit
+and prediction. The observed time reduction is smaller than the 78.32\%
+feature reduction because kernel construction is only one part of training;
+solver iterations, memory allocation, and fixed library overhead remain. This
+also explains why timing gains may become clearer on larger reused datasets,
+while absolute millisecond values vary across machines and background load.
+
+\subsection{Applications and Limitations}
+PCA supports three main uses illustrated by this experiment. First, a
+two-component projection makes broad class structure, overlap, and outliers
+visible. Second, truncating low-variance directions can remove redundant or
+noisy variation and may improve generalization. Third, a compact feature
+matrix reduces the memory and arithmetic required by downstream models. The
+same ideas apply to image compression, exploratory analysis, preprocessing
+for clustering, and acceleration of repeatedly trained classifiers.
+
+The conclusions are limited to one balanced 1,000-image subset, one
+stratified split, and default SVM hyperparameters. No claim of statistical
+superiority follows from five additional correct predictions. Repeated
+splits or nested validation would better characterize accuracy variability,
+and larger datasets would provide a more representative timing comparison.
+
+\section{Conclusion}
+The experiment completed the required PCA workflow on MNIST: balanced
+sampling, 784-feature standardization, top-20 variance analysis,
+95\%-variance dimension selection, two-dimensional visualization, and an
+RBF-SVM comparison. The first 20 components explained 48.61\% of variance,
+while 170 components retained 95.05\%. Reducing the representation to 170
+dimensions produced a 2.52-fold decrease in median SVM fit time and, on the
+fixed test split, increased accuracy from 86.67\% to 88.33\%. The two-axis
+plot retained only 12.08\% of variance and therefore showed both recognizable
+structure and extensive overlap. PCA aids visualization, denoising, and
+repeated-model acceleration, subject to information loss and setup cost.
+
+\end{document}

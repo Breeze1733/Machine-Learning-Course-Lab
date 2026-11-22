@@ -1,0 +1,486 @@
+\documentclass[journal, a4paper]{IEEEtran}
+
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{balance}
+\usepackage{float}
+
+% ISO date (YYYY-MM-DD) for the cover page.
+\newcommand{\isodate}{%
+  \the\year-\ifnum\month<10 0\fi\the\month-\ifnum\day<10 0\fi\the\day}
+
+\graphicspath{{./}{../src/outputs/}}
+
+% Cover typography taken from the course template: Times New Roman, upright,
+% 22 pt (No. 2) for the title and 16 pt (No. 3) for the school/subject lines.
+\newcommand{\covertitle}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{22}{27}\selectfont #1}}
+\newcommand{\coverheading}[1]{%
+  {\fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{16}{20}\selectfont #1}}
+\newcommand{\coverinfo}{%
+  \fontfamily{ptm}\fontseries{m}\fontshape{n}\fontsize{14}{17}\selectfont}
+
+\begin{document}
+\begin{titlepage}
+
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}} % Defines a new command for the horizontal lines, change thickness here
+
+\center % Center everything on the page
+ %----------------------------------------------------------------------------------------
+%	LOGO SECTION
+%----------------------------------------------------------------------------------------
+
+~\\[1cm]
+\includegraphics{SCUT.png}\\[3cm] % Include a department/university logo - this will require the graphicx package
+
+%----------------------------------------------------------------------------------------
+%	TITLE SECTION
+%----------------------------------------------------------------------------------------
+
+\covertitle{The Experiment Report of Machine Learning}\\[2.6cm] % Title of your document
+%----------------------------------------------------------------------------------------
+%	HEADING SECTIONS
+%----------------------------------------------------------------------------------------
+
+
+\coverheading{\MakeUppercase{School: School of Software Engineering}}\\[1cm]
+\coverheading{\MakeUppercase{Subject: Software Engineering}}\\[2cm]
+
+ 
+%----------------------------------------------------------------------------------------
+%	AUTHOR SECTION
+%----------------------------------------------------------------------------------------
+
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Author:}\\
+* % Your name
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Supervisor:} \\
+Mingkui Tan % Supervisor's Name
+\end{flushright}
+\end{minipage}\\[2cm]
+\begin{minipage}{0.31\textwidth}
+\begin{flushleft} \coverinfo
+\emph{Student ID:}\\
+*
+\end{flushleft}
+\end{minipage}%
+\begin{minipage}{0.31\textwidth}
+\begin{flushright} \coverinfo
+\emph{Grade:} \\
+Undergraduate
+\end{flushright}
+\end{minipage}\\[2cm]
+
+% If you don't want a supervisor, uncomment the two lines below and remove the section above
+%\Large \emph{Author:}\\
+%John \textsc{Smith}\\[3cm] % Your name
+
+%----------------------------------------------------------------------------------------
+%	DATE SECTION
+%----------------------------------------------------------------------------------------
+
+\vfill % Fill the rest of the page with whitespace
+
+{\large \isodate}\\[0.5cm] % Date (YYYY-MM-DD), placed at the bottom of the cover
+
+\end{titlepage}
+
+% Keep single-column figures close to the paragraphs that introduce them.
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+
+\title{Face Detection with a Manual Haar Feature AdaBoost Classifier}
+\maketitle
+
+\begin{abstract}
+This experiment implements a face/non-face classifier from the AdaBoost
+training rule rather than calling a library estimator. The data comprise 165
+images sampled from 15 subjects in Extended Yale B and 100 non-face images
+sampled evenly from the ten CIFAR-10 classes. Every image is converted to
+grayscale, resized to $24\times24$, and represented by 2,000 min--max
+normalized Haar-like features drawn equally from five feature families. Fifty
+decision stumps are selected by weighted error and combined by weighted vote.
+On a fixed stratified 70/30 split, the manual model obtains 98.04\% precision,
+100.00\% recall, and 98.75\% accuracy, with one false positive and no false
+negative. OpenCV's pretrained frontal-face cascade obtains 100.00\% precision,
+84.00\% recall, and 90.00\% accuracy on the same image-level validation set;
+it detects three of four faces in a controlled composite scene. The manual
+model reaches zero training error after three rounds, while later rounds cause
+small precision fluctuations without a monotonic validation gain. The high
+manual-model score is specific to this fixed-window, cross-domain split and
+does not establish superior general-purpose face detection.
+\end{abstract}
+
+\section{Introduction}
+Face detection can be formulated as a binary decision over an image window:
+the window either contains a face or it does not. The Viola--Jones pipeline
+made this formulation practical by combining rectangular Haar-like features,
+integral images, AdaBoost feature selection, and a cascade that rejects easy
+negative windows early. The present experiment isolates the first three
+elements in a small, inspectable implementation and compares the result with
+OpenCV's pretrained cascade.
+
+The main objective is to make the mechanics of boosting observable. Each
+round must identify a decision stump with minimum weighted error, assign it a
+vote weight, increase the influence of misclassified observations, and add
+the stump to the ensemble. The implementation also records the training error
+and validation precision and recall after every round. This provides direct
+evidence of how the number of weak classifiers affects the strong classifier.
+
+The manual system is a fixed-window classifier rather than a complete
+sliding-window detector. It learns from normalized $24\times24$ crops and
+returns one label for each crop. The OpenCV baseline instead searches the
+original image at multiple scales. Their image-level precision and recall can
+be compared on the same files, but their training data, feature banks,
+localization behavior, and intended operating conditions differ. These
+differences are considered when interpreting the results.
+
+\section{Methods and Theory}
+
+\subsection{Dataset Preparation and Preprocessing}
+Fifteen subject folders were sampled from Extended Yale B with seed 42, and
+11 PGM images were selected from each folder. The positive set therefore
+contains 165 images with changes in identity, pose, and illumination. The
+negative set was built from the supplied CIFAR-10 batches by selecting ten
+images from each of ten object classes, for 100 images in total. The two
+classes were shuffled separately and split 70/30, then merged and shuffled.
+This produced 115 positive and 70 negative training images, plus 50 positive
+and 30 negative validation images.
+
+All samples follow one preprocessing path. Color images are converted to
+grayscale, and every image is resized to $24\times24$ pixels with area
+interpolation. The resize makes a common feature coordinate system possible;
+grayscale conversion ensures that the rectangular responses measure intensity
+contrast rather than color. Figure~\ref{fig:preprocess} shows representative
+outputs from both classes.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{preprocessing_examples.pdf}
+\caption{Representative face and non-face samples after grayscale conversion
+and $24\times24$ resizing.}
+\label{fig:preprocess}
+\end{figure}
+
+The five Haar families used in the next stage are previewed in
+Fig.~\ref{fig:haar}.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.93\textwidth]{haar_feature_examples.pdf}
+\caption{The five implemented Haar-like feature families (positive and
+negative regions shown in blue and tomato).}
+\label{fig:haar}
+\end{figure*}
+
+\subsection{Integral Images and Haar Features}
+For a grayscale image $g(x,y)$, its integral image is
+\begin{equation}
+I(x,y)=\sum_{x'\leq x}\sum_{y'\leq y}g(x',y').
+\end{equation}
+The sum of any axis-aligned rectangle is then obtained with four references
+to $I$, independent of the rectangle's area. This reduces the cost of
+evaluating thousands of rectangular features on the same window.
+
+Five Haar families are used: two-rectangle horizontal, two-rectangle
+vertical, three-rectangle horizontal, three-rectangle vertical, and
+four-rectangle checkerboard features. Each response is a signed sum of light
+and dark regions. For a two-rectangle feature, for example,
+\begin{equation}
+f(\mathbf{x})=S(R_{+})-S(R_{-}),
+\end{equation}
+where $S(R)$ is the integral-image rectangle sum. The experiment samples 400
+valid coordinates and scales from each family, producing 2,000 features and
+satisfying the requirement of at least 1,000. The blue and tomato overlays in
+Fig.~\ref{fig:haar} mark the positive and negative regions and match the
+plotting palette used in the earlier labs.
+
+For feature $j$, the training minimum $a_j$ and maximum $b_j$ define
+\begin{equation}
+\tilde{x}_{ij}=\operatorname{clip}
+\left(\frac{x_{ij}-a_j}{\max(b_j-a_j,10^{-9})},0,1\right).
+\end{equation}
+The validation set reuses the training values $a_j$ and $b_j$, preventing
+validation leakage. Clipping preserves the requested $[0,1]$ range when a
+validation response lies outside the training interval.
+
+\subsection{AdaBoost with Decision Stumps}
+The positive and negative classes have different sample counts. Uniform
+per-sample initialization would assign more total mass to the positive class,
+so the implementation assigns half of the initial mass to each class:
+\begin{equation}
+D_1(i)=
+\begin{cases}
+1/(2N_{+}), & y_i=+1,\\
+1/(2N_{-}), & y_i=-1.
+\end{cases}
+\end{equation}
+For every feature and both polarities, sorted feature values and prefix sums
+give the minimum weighted split error
+\begin{equation}
+\epsilon_t=\sum_i D_t(i)[h_t(\mathbf{x}_i)\neq y_i].
+\end{equation}
+Only thresholds between distinct values are considered, avoiding an
+optimistic error estimate when several samples share the same response. The
+selected stump receives weight
+\begin{equation}
+\alpha_t=\frac{1}{2}\ln\frac{1-\epsilon_t}{\epsilon_t},
+\end{equation}
+and sample weights are updated by
+\begin{equation}
+D_{t+1}(i)=\frac{D_t(i)\exp[-\alpha_t y_i h_t(\mathbf{x}_i)]}{Z_t}.
+\end{equation}
+Thus, a misclassified sample is multiplied by $e^{\alpha_t}$ and a correctly
+classified sample by $e^{-\alpha_t}$. The strong classifier after $T$ rounds
+is
+\begin{equation}
+H(\mathbf{x})=\operatorname{sign}
+\left(\sum_{t=1}^{T}\alpha_t h_t(\mathbf{x})\right).
+\end{equation}
+
+The core implementation is intentionally short. The following excerpt shows
+the class-balanced initialization and weight update used in the experiment.
+\begin{figure}[H]
+\footnotesize
+\begin{verbatim}
+w[y == 1] = 0.5 / n_pos
+w[y == -1] = 0.5 / n_neg
+alpha = 0.5 * log((1.0 - err) / err)
+pred = stump_predict(X[:, j], theta, polarity)
+w *= exp(-alpha * y * pred)
+w /= w.sum()
+score += alpha * pred
+\end{verbatim}
+\caption{Key AdaBoost operations from the submitted implementation.}
+\label{fig:code}
+\end{figure}
+
+\subsection{OpenCV Baseline and Evaluation Metrics}
+The baseline loads \path{haarcascade_frontalface_default.xml} through
+\texttt{CascadeClassifier}. Detection uses a scale factor of 1.1, three
+required neighbors, and a minimum window of $24\times24$. A validation image
+is labeled positive if the cascade returns at least one box. With face as the
+positive class, the reported metrics are
+{\small
+\begin{equation}
+P=\frac{TP}{TP+FP},\quad
+R=\frac{TP}{TP+FN},\quad
+F_1=\frac{2PR}{P+R}.
+\end{equation}
+}
+Accuracy and specificity are also recorded. Because the Yale B subset has no
+bounding-box annotations, these are image-level classification metrics; they
+do not measure localization quality or penalize an additional incorrect box
+inside an already positive image.
+
+\section{Experiment}
+
+\subsection{Environment and Reproducibility}
+All experiments ran on Python 3.13.2 with NumPy 2.4.6, OpenCV 4.13.0, and
+Matplotlib 3.10.3; the same versions are pinned in \texttt{requirements.txt}.
+Seed 42 controls face-folder selection, within-folder sampling, CIFAR-10
+sampling, the stratified split, and feature-pool sampling. Table~\ref{tab:data}
+summarizes the exact experiment input.
+
+\begin{table}[H]
+\renewcommand{\arraystretch}{1.12}
+\caption{DATASET AND FEATURE SUMMARY}
+\label{tab:data}
+\centering
+\begin{tabular}{lr}
+\toprule
+Item & Value \\
+\midrule
+Face subjects & 15 \\
+Face images & 165 \\
+Non-face images & 100 \\
+Training images & 185 \\
+Validation images & 80 \\
+Training face / non-face & 115 / 70 \\
+Validation face / non-face & 50 / 30 \\
+Preprocessed size & $24\times24$ \\
+Haar features & 2,000 \\
+Features per family & 400 \\
+AdaBoost rounds & 50 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The program exports the preprocessed arrays, model parameters, all 50
+per-round records, per-image validation predictions, comparison metrics, and
+the figures used in this report. Feature extraction and normalization took
+0.745~s, AdaBoost training took 3.004~s, and the complete run including
+OpenCV evaluation and figure generation took 12.983~s on the verification
+machine.
+
+\subsection{Training Dynamics}
+Figure~\ref{fig:curves} records the ensemble after every weak classifier. The
+first stump has weighted error 0.00435 and reduces training error to 0.54\%.
+The third stump reaches zero training error. Validation recall remains
+100.00\% in all 50 rounds, while precision alternates between 98.04\% and
+96.15\% as one or two negative images cross the ensemble decision boundary.
+The final precision returns to 98.04\%.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\columnwidth]{training_curves.pdf}
+\caption{AdaBoost training error, validation precision and recall, stump vote
+weights, and selected Haar-family counts over 50 rounds.}
+\label{fig:curves}
+\end{figure}
+
+The curve shows rapid correction of the training set but no monotonic
+validation improvement after the first few rounds. This behavior is expected
+when the two classes are already separated by strong low-level contrast cues.
+Later weak learners continue to redistribute margins even though the training
+labels are correct, so an additional learner can move a borderline negative
+sample across zero. In this run, 31 of the 50 selected stumps use
+three-vertical features, 11 use three-horizontal features, and the remaining
+eight are drawn from the two-rectangle and four-block families. The selection
+is learned from weighted error; the initially balanced pool does not force
+equal representation in the ensemble.
+
+\subsection{Manual Model and OpenCV Comparison}
+Table~\ref{tab:results} gives the final validation results. The manual
+classifier makes one false-positive error and recognizes all 50 face images.
+The OpenCV cascade makes no error on the 30 non-face images but misses eight
+faces, giving 16 percentage points less recall and 8.75 percentage points less
+accuracy.
+
+\begin{table}[H]
+\renewcommand{\arraystretch}{1.12}
+\caption{VALIDATION PERFORMANCE}
+\label{tab:results}
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrr}
+\toprule
+Metric & Manual AdaBoost & OpenCV \\
+\midrule
+Precision & 98.04\% & 100.00\% \\
+Recall & 100.00\% & 84.00\% \\
+$F_1$ score & 99.01\% & 91.30\% \\
+Accuracy & 98.75\% & 90.00\% \\
+Specificity & 96.67\% & 100.00\% \\
+TP / FP & 50 / 1 & 42 / 0 \\
+FN / TN & 0 / 29 & 8 / 30 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The numerical advantage of the manual model should not be interpreted as a
+general detector ranking. Its training and validation faces come from the
+same sampled subject pool and share Yale B capture conditions, whereas its
+negatives come from a visually different low-resolution object dataset. A
+fixed-window classifier can exploit this domain gap. OpenCV was pretrained on
+a much broader task and must localize a frontal face inside each original
+image. Strong shadows, head pose, and a background unlike its training data
+produce the observed false negatives. Conversely, the cascade's zero false
+positives on CIFAR-10 indicate a conservative operating point, as shown
+graphically in Figs.~\ref{fig:comparison} and \ref{fig:confusion}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\columnwidth]{model_performance_comparison.pdf}
+\caption{Validation metrics for the manual AdaBoost model and the OpenCV
+cascade.}
+\label{fig:comparison}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\columnwidth]{model_confusion_matrices.pdf}
+\caption{Image-level validation confusion matrices. Rows are true classes
+and columns are predicted classes.}
+\label{fig:confusion}
+\end{figure}
+
+Specifically, Fig.~\ref{fig:confusion} highlights the opposing error profiles:
+the manual classifier records zero false negatives and a single false positive
+(specificity 96.67\%, $F_1$ 99.01\%), whereas OpenCV achieves zero false
+positives (specificity 100.00\%) at the expense of eight missed Yale~B faces
+($F_1$ 91.30\%).
+
+\subsection{Detection Examples and Complex Scene Test}
+Figure~\ref{fig:detections} includes three detected and three missed Yale B
+validation images. The successful cases contain sufficiently visible frontal
+structure despite illumination changes. The missed cases have severe shadow
+or low facial contrast. Some successful positive images also contain extra
+boxes on background patterns or overlapping facial regions. The image-level
+TP count records these images as detected, but the visualization reveals the
+localization errors hidden by that metric.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\columnwidth]{opencv_detection_examples.pdf}
+\caption{OpenCV cascade detections (top) and illumination-induced misses
+(bottom) on Yale B validation images.}
+\label{fig:detections}
+\end{figure}
+
+To exercise multi-face behavior without introducing an unrecorded external
+image, four validation photographs were resized and arranged into a
+controlled $2\times2$ composite. The cascade detects three of the four faces,
+as shown in Fig.~\ref{fig:composite}. The missed lower-left face has a darker
+eye region and less symmetric illumination. This controlled scene tests
+multiple detections in one image, but it is not a substitute for evaluation
+on natural group photographs with occlusion, scale variation, and clutter.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\columnwidth]{opencv_composite_scene.pdf}
+\caption{OpenCV cascade detections on the controlled four-face composite scene.}
+\label{fig:composite}
+\end{figure}
+
+\balance
+\subsection{Limitations and Improvements}
+The validation set contains only 80 images, so one changed prediction moves
+accuracy by 1.25 percentage points. The split is image-stratified rather than
+subject-disjoint, and all negatives are drawn from CIFAR-10. A stricter study
+would reserve entire identities for validation, add hard negatives with
+face-like edges, repeat the split, and report the mean and dispersion of each
+metric. Localization evaluation would also require ground-truth boxes and an
+intersection-over-union criterion.
+
+The manual feature pool contains 2,000 sampled features, while a production
+cascade considers a much larger bank and organizes weak learners into stages.
+The submitted model classifies one prepared crop and therefore omits scanning,
+scale pyramids, non-maximum suppression, and hard-negative mining. These
+engineering components explain why the OpenCV model remains more suitable
+for unconstrained images even though its recall is lower on this particular
+Yale B split. Further work should add a sliding-window detector, calibrate the
+strong-classifier threshold on validation data, and compare feature counts
+and round counts under repeated subject-disjoint evaluation.
+
+\section{Conclusion}
+The experiment completed the required machine-learning workflow from raw
+images to measured results. It sampled 165 Yale B faces and 100 CIFAR-10
+non-faces, applied grayscale $24\times24$ preprocessing, extracted 2,000
+balanced Haar-like features, and trained 50 decision stumps with a manual
+AdaBoost implementation. The final classifier achieved 98.04\% precision and
+100.00\% recall on the fixed validation split. OpenCV achieved 100.00\%
+precision and 84.00\% recall on the same files and detected three of four
+faces in the controlled composite.
+
+The iteration record provides the clearest answer to the model-size question.
+Three weak learners were sufficient to eliminate training errors, and later
+learners did not improve validation performance monotonically. Additional
+rounds changed margins and occasionally introduced one extra false positive.
+AdaBoost therefore converts individually simple rules into a strong decision
+quickly on this dataset, but the best number of learners must be selected from
+validation behavior rather than training error alone. The comparison also
+shows that fixed-window classification and multi-scale detection measure
+different capabilities.
+
+\end{document}
