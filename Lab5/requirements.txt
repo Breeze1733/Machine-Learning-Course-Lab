@@ -1,0 +1,7 @@
+# Both scripts
+numpy>=1.21.0
+matplotlib>=3.4.0
+
+# CNN only. Install torch and torchvision as a compatible pair.
+torch
+torchvision
